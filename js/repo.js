@@ -3,7 +3,9 @@ const SESSION_KEY = "parallax.session.v1";
 const STATE_PREFIX = "parallax.state.v1:";
 const UNREAD_PREFIX = "parallax.unread.v1:";
 const CHAT_SEEN_PREFIX = "parallax.chat_seen.v1:";
+const MAIL_SEEN_PREFIX = "parallax.mail_seen.v1:";
 const CHAT_KEY = "parallax.chat.v1";
+const MAIL_KEY = "parallax.mail.v1";
 const INVENTORY_KEY = "parallax.inventory.v1";
 const TRADES_KEY = "parallax.trades.v1";
 
@@ -125,6 +127,44 @@ export const USERS = {
   },
 };
 
+export function isAuthorizedMediaSender(userId) {
+  if (!userId) return false;
+  if (userId === "admin" || USERS[userId]?.role === "admin") return true;
+  const lower = String(userId).toLowerCase();
+  return lower.startsWith("unknown:") || lower.startsWith("mystery:");
+}
+
+const SEED_MAIL = [
+  {
+    id: "mail-seed-1",
+    fromUserId: "admin",
+    fromName: "GM",
+    toUserIds: ["player1", "player2", "player3", "player4", "player5"],
+    toNames: ["Aetherion", "Vex", "Lyra", "Kael", "Nyx"],
+    subject: "Ciphered Relay — Sector 09",
+    body: "The perimeter beacons flickered twice before dawn. Hold the cache until the party confirms.",
+    imageUrl: "",
+    videoUrl: "",
+    createdAt: "2026-12-28T19:15:00.000Z",
+    readBy: [],
+    isSystemBounce: false,
+  },
+  {
+    id: "mail-seed-2",
+    fromUserId: "mystery:relay-00",
+    fromName: "???",
+    toUserIds: ["player1"],
+    toNames: ["Aetherion"],
+    subject: "Unindexed Signal",
+    body: "Do not trust the brass ledger in the lower vault. (Origin unverified.)",
+    imageUrl: "",
+    videoUrl: "",
+    createdAt: "2026-12-29T08:40:00.000Z",
+    readBy: [],
+    isSystemBounce: false,
+  },
+];
+
 export function getUserColor(userId) {
   if (userId && USERS[userId]?.color) return USERS[userId].color;
   const key = String(userId || "");
@@ -135,7 +175,18 @@ export function getUserColor(userId) {
   return FALLBACK_USER_COLORS[hash % FALLBACK_USER_COLORS.length];
 }
 
-// Single multiplexed BroadcastChannel bus (replaces per-domain channels).
+export function resolveUserIdByNameOrId(raw) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (USERS[lower]) return lower;
+  for (const [id, cfg] of Object.entries(USERS)) {
+    const display = (cfg.defaults?.name || "").toLowerCase();
+    if (display && display === lower) return id;
+  }
+  return null;
+}
+
 const bus =
   typeof BroadcastChannel !== "undefined"
     ? new BroadcastChannel(BUS_CHANNEL_NAME)
@@ -185,6 +236,34 @@ function readAllChat() {
     };
   } catch {
     return { party: [], whispers: [] };
+  }
+}
+
+function readAllMail() {
+  try {
+    const raw = localStorage.getItem(MAIL_KEY);
+    if (raw === null) {
+      const seeded = SEED_MAIL.map((m) => ({
+        ...m,
+        toUserIds: [...m.toUserIds],
+        toNames: [...m.toNames],
+        readBy: [...m.readBy],
+      }));
+      localStorage.setItem(MAIL_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAllMail(messages) {
+  try {
+    localStorage.setItem(MAIL_KEY, JSON.stringify(messages.slice(-300)));
+  } catch (e) {
+    console.warn("Mail save failed:", e);
   }
 }
 
@@ -439,6 +518,154 @@ export const repo = {
         record: ev.record,
       });
     });
+  },
+
+  // ===== Mail (Supabase-ready seam) =====
+  loadMail(folder, userId) {
+    const all = readAllMail();
+    if (folder === "sent") {
+      return all
+        .filter((m) => m.fromUserId === userId)
+        .sort(
+          (a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0),
+        );
+    }
+    return all
+      .filter((m) => Array.isArray(m.toUserIds) && m.toUserIds.includes(userId))
+      .sort(
+        (a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0),
+      );
+  },
+  getUnreadMailCount(userId) {
+    const inbox = this.loadMail("inbox", userId);
+    return inbox.filter(
+      (m) => !Array.isArray(m.readBy) || !m.readBy.includes(userId),
+    ).length;
+  },
+  markMailRead(mailId, userId) {
+    const all = readAllMail();
+    let changed = false;
+    const next = all.map((m) => {
+      if (m.id !== mailId) return m;
+      const readBy = Array.isArray(m.readBy) ? m.readBy : [];
+      if (readBy.includes(userId)) return m;
+      changed = true;
+      return { ...m, readBy: [...readBy, userId] };
+    });
+    if (changed) {
+      writeAllMail(next);
+      publishBus("mail", { action: "read", mailId, userId });
+    }
+  },
+  sendMail({
+    fromUserId,
+    fromName,
+    toInputs = [],
+    subject,
+    body,
+    imageUrl = "",
+    videoUrl = "",
+    replyToId = null,
+    isSystemBounce = false,
+  }) {
+    const resolvedIds = [];
+    const resolvedNames = [];
+    const unknownRecipients = [];
+
+    toInputs.forEach((entry) => {
+      const token = String(entry || "").trim();
+      if (!token) return;
+      const uid = resolveUserIdByNameOrId(token);
+      if (uid) {
+        if (!resolvedIds.includes(uid)) {
+          resolvedIds.push(uid);
+          resolvedNames.push(USERS[uid]?.defaults?.name || uid);
+        }
+      } else {
+        unknownRecipients.push(token);
+      }
+    });
+
+    const canAttachMedia = isAuthorizedMediaSender(fromUserId);
+    const record = {
+      id: `mail-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      fromUserId,
+      fromName: fromName || USERS[fromUserId]?.defaults?.name || fromUserId,
+      toUserIds: resolvedIds,
+      toNames: resolvedNames,
+      unknownRecipients,
+      subject: String(subject || "(No Subject)").trim() || "(No Subject)",
+      body: String(body || "").trim(),
+      imageUrl: canAttachMedia ? String(imageUrl || "").trim() : "",
+      videoUrl: canAttachMedia ? String(videoUrl || "").trim() : "",
+      replyToId: replyToId || null,
+      createdAt: new Date().toISOString(),
+      readBy: [fromUserId],
+      isSystemBounce: Boolean(isSystemBounce),
+    };
+
+    const all = readAllMail();
+    all.push(record);
+    writeAllMail(all);
+    publishBus("mail", { action: "send", record });
+
+    let bounce = null;
+    if (
+      !isSystemBounce &&
+      resolvedIds.length === 0 &&
+      unknownRecipients.length > 0
+    ) {
+      bounce = {
+        id: `mail-bounce-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        fromUserId: "system:bounce",
+        fromName: "Relay Daemon",
+        toUserIds: [fromUserId],
+        toNames: [fromName || USERS[fromUserId]?.defaults?.name || fromUserId],
+        unknownRecipients: [],
+        subject: `Re: ${record.subject}`,
+        body: `Error sending Mail: Unknown recipient (${unknownRecipients.join(", ")}). The signal dissolved before reaching any known dossier.`,
+        imageUrl: "",
+        videoUrl: "",
+        replyToId: record.id,
+        createdAt: new Date(Date.now() + 250).toISOString(),
+        readBy: [],
+        isSystemBounce: true,
+      };
+      const updated = readAllMail();
+      updated.push(bounce);
+      writeAllMail(updated);
+      publishBus("mail", { action: "bounce", record: bounce });
+    }
+
+    return { record, bounce, unknownRecipients };
+  },
+  subscribeMail(onUpdate) {
+    return subscribeBus("mail", MAIL_KEY, (ev) => {
+      onUpdate({
+        source: ev.source,
+        type: "mail:update",
+        action: ev.action,
+        record: ev.record,
+      });
+    });
+  },
+  loadMailSeen(userId) {
+    try {
+      const raw = JSON.parse(
+        localStorage.getItem(MAIL_SEEN_PREFIX + userId) || "{}",
+      );
+      return raw && typeof raw === "object" ? raw : {};
+    } catch {
+      return {};
+    }
+  },
+  saveMailSeen(userId, seenMap) {
+    try {
+      localStorage.setItem(MAIL_SEEN_PREFIX + userId, JSON.stringify(seenMap));
+    } catch (e) {
+      console.warn("Mail seen save failed:", e);
+    }
+    publishBus("mail_seen", { userId, seen: seenMap });
   },
 
   // ===== Inventory & Trades (Supabase-ready seam) =====

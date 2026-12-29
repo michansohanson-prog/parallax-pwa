@@ -5,6 +5,7 @@ import { initNav } from "./nav.js";
 import { mountHome } from "./views/home.js";
 import { mountChat } from "./views/chat.js";
 import { mountInventory } from "./views/inventory.js";
+import { mountMail } from "./views/mail.js";
 import { mountPlaceholder } from "./views/placeholder.js";
 
 const viewRoot = document.querySelector("#viewRoot");
@@ -20,6 +21,7 @@ const ROUTES = {
     title: "INVENTORY",
     mount: (r) => mountInventory(r, modalHost),
   },
+  mail: { title: "MAIL", mount: (r) => mountMail(r, modalHost) },
 };
 
 function renderRoute() {
@@ -29,7 +31,12 @@ function renderRoute() {
     unmountCurrent = null;
   }
   const route = store.route;
-  if (route !== "chat" && route !== "inventory" && store.unread[route]) {
+  if (
+    route !== "chat" &&
+    route !== "inventory" &&
+    route !== "mail" &&
+    store.unread[route]
+  ) {
     store.clearUnread(route);
   }
   const spec = ROUTES[route];
@@ -72,6 +79,18 @@ repo.subscribeChat((payload) => {
   }
 });
 
+// Global incoming-mail watcher (persists until unread mail is actually read)
+repo.subscribeMail((payload) => {
+  if (!store.userId) return;
+  const rec = payload?.record;
+  const isRecipient = Array.isArray(rec?.toUserIds)
+    ? rec.toUserIds.includes(store.userId)
+    : true;
+  if (!isRecipient) return;
+
+  store.syncMailUnreadFromRepo();
+});
+
 // Global incoming-trade watcher (lights up nav button + Inventory tile `!`)
 function syncIncomingTradeBadge() {
   if (!store.userId) return;
@@ -96,6 +115,7 @@ repo.subscribeInventory(() => {
 store.subscribe((event) => {
   if (event === "auth" && store.userId) {
     syncIncomingTradeBadge();
+    store.syncMailUnreadFromRepo();
     renderRoute();
   }
   if (event === "route") renderRoute();
