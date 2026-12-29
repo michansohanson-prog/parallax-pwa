@@ -4,6 +4,7 @@ import { initAuth } from "./auth.js";
 import { initNav } from "./nav.js";
 import { mountHome } from "./views/home.js";
 import { mountChat } from "./views/chat.js";
+import { mountInventory } from "./views/inventory.js";
 import { mountPlaceholder } from "./views/placeholder.js";
 
 const viewRoot = document.querySelector("#viewRoot");
@@ -15,6 +16,10 @@ let unmountCurrent = null;
 const ROUTES = {
   home: { title: "HOME", mount: (r) => mountHome(r, modalHost) },
   chat: { title: "CHAT", mount: (r) => mountChat(r) },
+  inventory: {
+    title: "INVENTORY",
+    mount: (r) => mountInventory(r, modalHost),
+  },
 };
 
 function renderRoute() {
@@ -24,7 +29,7 @@ function renderRoute() {
     unmountCurrent = null;
   }
   const route = store.route;
-  if (route !== "chat" && store.unread[route]) {
+  if (route !== "chat" && route !== "inventory" && store.unread[route]) {
     store.clearUnread(route);
   }
   const spec = ROUTES[route];
@@ -37,22 +42,17 @@ function renderRoute() {
 initAuth(modalHost);
 initNav();
 
-// Keep unread badges synced across tabs for the active user
 repo.subscribeUnread((payload) => {
   if (!store.userId || payload?.userId !== store.userId) return;
   store.syncUnreadFromStorage(payload.userId, payload.unread);
 });
 
-// Global incoming-message watcher (works off-screen; swap for Supabase Realtime later)
+// Global incoming-message watcher
 repo.subscribeChat((payload) => {
   if (!store.userId) return;
   const record = payload?.record;
-  if (!record) return;
+  if (!record || record.userId === store.userId) return;
 
-  // Ignore messages authored by the active user
-  if (record.userId === store.userId) return;
-
-  // For whispers, only flag recipients
   const channel = record.channel;
   if (channel !== "party" && channel !== "whispers") return;
   if (channel === "whispers") {
@@ -66,18 +66,28 @@ repo.subscribeChat((payload) => {
   const onChatPage = store.route === "chat" && pageVisible;
   const onSameChannel = onChatPage && store.chatActiveChannel === channel;
 
-  // Only flag the nav button when NOT actively viewing Chat
-  if (!onChatPage) {
+  if (!onChatPage || !onSameChannel) {
     store.setChatChannelUnread(channel, true);
-  } else if (!onSameChannel) {
-    // On Chat, different channel: flag tab only (never nav button)
-    store.setChatChannelUnread(channel, true);
-    store.clearUnread("home");
+    if (!onChatPage) store.clearUnread("home");
   }
 });
 
+// Global incoming-trade watcher (lights up nav button + Inventory tile `!`)
+function syncIncomingTradeBadge() {
+  if (!store.userId) return;
+  const incoming = repo.getIncomingTrades(store.userId);
+  store.setUnread("inventory", incoming.length > 0);
+}
+
+repo.subscribeTrades(() => {
+  syncIncomingTradeBadge();
+});
+
 store.subscribe((event) => {
-  if (event === "auth" && store.userId) renderRoute();
+  if (event === "auth" && store.userId) {
+    syncIncomingTradeBadge();
+    renderRoute();
+  }
   if (event === "route") renderRoute();
 });
 
