@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#080416" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Parallax — Home</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Animated ambient background -->
+  <div class="scene" aria-hidden="true">
+    <span class="blob blob--cyan"></span>
+    <span class="blob blob--pink"></span>
+    <span class="blob blob--purple"></span>
+    <span class="grid-overlay"></span>
+  </div>
+
+  <main class="app">
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="topbar__brand">
+        <span class="topbar__glyph">◆</span>
+        <span class="topbar__title">PARALLAX</span>
+      </div>
+      <button id="navBtn" class="navBtn" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="navOverlay">
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+        <span class="navBtn__cell"></span>
+      </button>
+    </header>
+
+    <!-- Player identity -->
+    <section class="hero">
+      <h1 class="hero__name" id="playerName">Aetherion</h1>
+      <span class="hero__line"></span>
+    </section>
+
+    <!-- Editable stats -->
+    <section class="stats" id="stats">
+      <!-- Level (admin-controlled; no local edit) -->
+      <article class="stat stat--level" data-stat="level">
+        <div class="stat__head">
+          <span class="stat__icon">⚡</span>
+          <span class="stat__label">Level</span>
+        </div>
+        <div class="stat__value" id="levelVal">12</div>
+      </article>
+
+      <!-- Max HP -->
+      <article class="stat stat--hp" data-stat="maxHp">
+        <div class="stat__head">
+          <span class="stat__icon">❤</span>
+          <span class="stat__label">Max HP</span>
+        </div>
+        <div class="stat__row">
+          <div class="stat__value" id="hpVal">340</div>
+          <button class="btnUpdate" id="hpUpdateBtn" type="button" aria-label="Update Max HP">Update</button>
+        </div>
+      </article>
+
+      <!-- Gold -->
+      <article class="stat stat--gold" data-stat="gold">
+        <div class="stat__head">
+          <span class="stat__icon">🪙</span>
+          <span class="stat__label">Gold</span>
+        </div>
+        <div class="stat__row">
+          <div class="stat__value" id="goldVal">1250</div>
+          <div class="goldActions">
+            <button class="goldBtn goldBtn--inc" id="goldIncBtn" type="button" aria-label="Increase gold">+</button>
+            <button class="goldBtn goldBtn--dec" id="goldDecBtn" type="button" aria-label="Decrease gold">−</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- Active Items -->
+      <article class="stat stat--items" data-stat="activeItems">
+        <div class="stat__head">
+          <span class="stat__icon">✨</span>
+          <span class="stat__label">Active Items</span>
+        </div>
+        <ul class="items" id="itemsList"></ul>
+        <div class="addItem">
+          <input
+            type="text"
+            id="itemInput"
+            class="addItem__input"
+            placeholder="Equip an item…"
+            maxlength="24"
+            autocomplete="off"
+          />
+          <button class="addItem__btn" id="addItemBtn" type="button" aria-label="Add active item">+</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Navigation overlay -->
+  <div id="navOverlay" class="navOverlay" hidden>
+    <button id="navClose" class="navOverlay__close" type="button" aria-label="Close menu">×</button>
+    <nav class="navGrid" id="navGrid">
+      <button class="navCard navCard--home" type="button" data-page="home">
+        <span class="navCard__icon">🏠</span><span class="navCard__label">Home</span>
+      </button>
+      <button class="navCard" type="button" data-page="inventory">
+        <span class="navCard__icon">🎒</span><span class="navCard__label">Inventory</span>
+      </button>
+      <button class="navCard" type="button" data-page="chat">
+        <span class="navCard__icon">💬</span><span class="navCard__label">Chat</span>
+      </button>
+      <button class="navCard" type="button" data-page="mail">
+        <span class="navCard__icon">✉️</span><span class="navCard__label">Mail</span>
+      </button>
+      <button class="navCard" type="button" data-page="maps">
+        <span class="navCard__icon">🗺️</span><span class="navCard__label">Maps</span>
+      </button>
+      <button class="navCard" type="button" data-page="lore">
+        <span class="navCard__icon">📖</span><span class="navCard__label">Lore</span>
+      </button>
+      <button class="navCard" type="button" data-page="pets">
+        <span class="navCard__icon">🐉</span><span class="navCard__label">Pets</span>
+      </button>
+      <button class="navCard" type="button" data-page="games">
+        <span class="navCard__icon">🎮</span><span class="navCard__label">Games</span>
+      </button>
+      <button class="navCard navCard--friends" type="button" data-page="friends">
+        <span class="navCard__icon">👥</span><span class="navCard__label">Friends</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Max HP update modal -->
+  <div id="hpModal" class="modal" hidden>
+    <div class="modal__panel">
+      <h2 class="modal__title">Update Max HP</h2>
+      <input type="number" id="hpInput" class="modal__input" placeholder="New Max HP" min="1" step="1" />
+      <div class="modal__actions">
+        <button class="modal__cancel" id="hpCancel" type="button">Cancel</button>
+        <button class="modal__confirm" id="hpConfirm" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gold adjust modal -->
+  <div id="goldModal" class="modal" hidden>
+    <div class="modal__panel">
+      <h2 class="modal__title" id="goldModalTitle">Adjust Gold</h2>
+      <div class="goldModal__total" id="goldModalTotal">1250</div>
+      <div class="goldModal__values" id="goldModalValues">
+        <button class="goldModal__btn" type="button" data-value="1"><span class="goldModal__sign">+</span><span class="goldModal__num">1</span></button>
+        <button class="goldModal__btn" type="button" data-value="5"><span class="goldModal__sign">+</span><span class="goldModal__num">5</span></button>
+        <button class="goldModal__btn" type="button" data-value="10"><span class="goldModal__sign">+</span><span class="goldModal__num">10</span></button>
+        <button class="goldModal__btn" type="button" data-value="25"><span class="goldModal__sign">+</span><span class="goldModal__num">25</span></button>
+        <button class="goldModal__btn" type="button" data-value="100"><span class="goldModal__sign">+</span><span class="goldModal__num">100</span></button>
+      </div>
+      <div class="modal__actions">
+        <button class="modal__cancel" id="goldModalCancel" type="button">Cancel</button>
+        <button class="modal__confirm" id="goldModalConfirm" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
