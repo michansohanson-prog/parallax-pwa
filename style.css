@@ -1443,6 +1443,27 @@ body {
   line-height: 1.35;
   color: var(--text);
 }
+.friendCard__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.friendCard__remove {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 59, 92, 0.55);
+  background: rgba(255, 59, 92, 0.14);
+  color: #ff9eb0;
+  font-family: var(--font-head);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.friendCard__remove:hover {
+  border-color: var(--hp);
+  color: #fff;
+}
 
 /* ===== Placeholder View ===== */
 .stubView {

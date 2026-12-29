@@ -67,6 +67,19 @@ export function mountMail(root, modalHost) {
     ];
   }
 
+  function ensureValidPersona() {
+    if (!isAdmin) {
+      store.setMailPersona(store.userId);
+      return;
+    }
+    const currentId = getActivePersonaId();
+    if (currentId === store.userId) return;
+    const exists = repo.loadNpcs().some((n) => n.id === currentId);
+    if (!exists) {
+      store.setMailPersona(store.userId);
+    }
+  }
+
   function getFriendPickerContacts(personaId) {
     const contacts = [];
     Object.entries(USERS).forEach(([id, cfg]) => {
@@ -144,6 +157,7 @@ export function mountMail(root, modalHost) {
 
   function renderPersonaDropdown() {
     if (!isAdmin || !personaDropdown) return;
+    ensureValidPersona();
     const activeId = getActivePersonaId();
     const options = getPersonaOptions();
     const activeOpt =
@@ -226,6 +240,7 @@ export function mountMail(root, modalHost) {
   }
 
   function syncFolderBadges() {
+    ensureValidPersona();
     const personaId = getActivePersonaId();
     const personaUnreadCount = repo.getUnreadMailCount(personaId);
     const totalUnreadCount = isAdmin
@@ -247,6 +262,7 @@ export function mountMail(root, modalHost) {
   }
 
   function openComposeModal(preset = {}) {
+    ensureValidPersona();
     const personaId = getActivePersonaId();
     const currentName = getContactName(personaId);
 
@@ -521,6 +537,7 @@ export function mountMail(root, modalHost) {
   }
 
   function renderList() {
+    ensureValidPersona();
     const personaId = getActivePersonaId();
     const msgs = repo.loadMail(activeFolder, personaId);
     if (!msgs.length) {
@@ -612,6 +629,7 @@ export function mountMail(root, modalHost) {
   });
 
   const unsubNpcs = repo.subscribeNpcs(() => {
+    ensureValidPersona();
     renderPersonaDropdown();
     renderList();
     syncFolderBadges();

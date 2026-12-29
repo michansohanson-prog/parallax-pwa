@@ -61,6 +61,7 @@ export function mountFriends(root, modalHost) {
   }
 
   function openAddNpcModal() {
+    if (!isAdmin) return;
     openModal(
       `
         <h2 class="modal__title">Introduce NPC</h2>
@@ -98,12 +99,17 @@ export function mountFriends(root, modalHost) {
             errEl.hidden = false;
             return;
           }
-          repo.addNpc({
-            name,
-            affiliation: modalHost.querySelector("#npcAffilInput").value.trim(),
-            location: modalHost.querySelector("#npcLocInput").value.trim(),
-            notes: modalHost.querySelector("#npcNotesInput").value.trim(),
-          });
+          repo.addNpc(
+            {
+              name,
+              affiliation: modalHost
+                .querySelector("#npcAffilInput")
+                .value.trim(),
+              location: modalHost.querySelector("#npcLocInput").value.trim(),
+              notes: modalHost.querySelector("#npcNotesInput").value.trim(),
+            },
+            store.userId,
+          );
           cleanup();
           render();
         });
@@ -112,6 +118,7 @@ export function mountFriends(root, modalHost) {
   }
 
   function openEditNpcModal(npc) {
+    if (!isAdmin) return;
     openModal(
       `
         <h2 class="modal__title">Edit ${escapeHtml(npc.name)}</h2>
@@ -139,15 +146,49 @@ export function mountFriends(root, modalHost) {
         modalHost
           .querySelector("#editNpcSave")
           .addEventListener("click", () => {
-            repo.updateNpc(npc.id, {
-              affiliation:
-                modalHost.querySelector("#editNpcAffil").value.trim() ||
-                "Independent",
-              location:
-                modalHost.querySelector("#editNpcLoc").value.trim() ||
-                "Unknown",
-              notes: modalHost.querySelector("#editNpcNotes").value.trim(),
-            });
+            repo.updateNpc(
+              npc.id,
+              {
+                affiliation:
+                  modalHost.querySelector("#editNpcAffil").value.trim() ||
+                  "Independent",
+                location:
+                  modalHost.querySelector("#editNpcLoc").value.trim() ||
+                  "Unknown",
+                notes: modalHost.querySelector("#editNpcNotes").value.trim(),
+              },
+              store.userId,
+            );
+            cleanup();
+            render();
+          });
+      },
+    );
+  }
+
+  function openRemoveNpcModal(npc) {
+    if (!isAdmin) return;
+    openModal(
+      `
+        <h2 class="modal__title">Remove Friend</h2>
+        <p class="modal__copy">Remove <strong>${escapeHtml(npc.name)}</strong> from the friends list?</p>
+        <div class="modal__actions">
+          <button class="modal__cancel" id="removeNpcCancel" type="button">Cancel</button>
+          <button class="invActionBtn invActionBtn--consume" id="removeNpcConfirm" type="button">Remove</button>
+        </div>
+      `,
+      (cleanup) => {
+        modalHost
+          .querySelector("#removeNpcCancel")
+          .addEventListener("click", cleanup);
+        modalHost
+          .querySelector("#removeNpcConfirm")
+          .addEventListener("click", () => {
+            const removed = repo.removeNpc(npc.id, store.userId);
+            if (removed && store.mailPersonaId === npc.id) {
+              store.setMailPersona(store.userId);
+              store.syncMailUnreadFromRepo();
+            }
             cleanup();
             render();
           });
@@ -157,15 +198,20 @@ export function mountFriends(root, modalHost) {
 
   function renderCard(contact) {
     const color = contact.color || getUserColor(contact.id);
-    const editBtn =
+    const adminActions =
       isAdmin && contact.kind === "npc"
-        ? `<button type="button" class="friendCard__edit" data-npc-id="${escapeHtml(contact.id)}">Edit</button>`
+        ? `
+          <div class="friendCard__actions">
+            <button type="button" class="friendCard__edit" data-npc-id="${escapeHtml(contact.id)}">Edit</button>
+            <button type="button" class="friendCard__remove" data-npc-id="${escapeHtml(contact.id)}">Remove</button>
+          </div>
+        `
         : "";
     return `
       <article class="friendCard" style="--user-color:${color}">
         <div class="friendCard__top">
           <h3 class="friendCard__name userIdentity" style="--user-color:${color}">${escapeHtml(contact.name)}</h3>
-          ${editBtn}
+          ${adminActions}
         </div>
         <div class="friendCard__meta">
           <span><strong>Affiliation:</strong> ${escapeHtml(contact.affiliation)}</span>
@@ -200,6 +246,12 @@ export function mountFriends(root, modalHost) {
         btn.addEventListener("click", () => {
           const npc = npcById.get(btn.dataset.npcId);
           if (npc) openEditNpcModal(npc);
+        });
+      });
+      listEl.querySelectorAll(".friendCard__remove").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const npc = npcById.get(btn.dataset.npcId);
+          if (npc) openRemoveNpcModal(npc);
         });
       });
     }

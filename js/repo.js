@@ -476,7 +476,11 @@ export const repo = {
   loadNpcs() {
     return readAllNpcs();
   },
-  addNpc({ name, affiliation = "", location = "", notes = "", color = "" }) {
+  addNpc(
+    { name, affiliation = "", location = "", notes = "", color = "" },
+    actorUserId = null,
+  ) {
+    if (actorUserId && USERS[actorUserId]?.role !== "admin") return null;
     const cleanName = String(name || "").trim();
     if (!cleanName) return null;
     const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -494,10 +498,20 @@ export const repo = {
     writeAllNpcs(npcs);
     return record;
   },
-  updateNpc(npcId, patch) {
+  updateNpc(npcId, patch, actorUserId = null) {
+    if (actorUserId && USERS[actorUserId]?.role !== "admin") return;
     const npcs = readAllNpcs();
     const next = npcs.map((n) => (n.id === npcId ? { ...n, ...patch } : n));
     writeAllNpcs(next);
+  },
+  removeNpc(npcId, actorUserId = null) {
+    if (actorUserId && USERS[actorUserId]?.role !== "admin") return false;
+    if (!npcId || USERS[npcId]) return false;
+    const npcs = readAllNpcs();
+    const next = npcs.filter((n) => n.id !== npcId);
+    if (next.length === npcs.length) return false;
+    writeAllNpcs(next);
+    return true;
   },
   subscribeNpcs(onUpdate) {
     return subscribeBus("npcs", NPCS_KEY, onUpdate);
