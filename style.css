@@ -821,6 +821,11 @@ body {
   letter-spacing: 2px;
   font-size: 17px;
 }
+.modal__copy {
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1.4;
+}
 .modal__input {
   width: 100%;
   padding: 12px 14px;

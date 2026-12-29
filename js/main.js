@@ -31,7 +31,7 @@ function renderRoute() {
     : mountPlaceholder(viewRoot, route);
 }
 
-initAuth();
+initAuth(modalHost);
 initNav();
 
 store.subscribe((event) => {
