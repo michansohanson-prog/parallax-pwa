@@ -6,6 +6,7 @@ import { mountHome } from "./views/home.js";
 import { mountChat } from "./views/chat.js";
 import { mountInventory } from "./views/inventory.js";
 import { mountMail } from "./views/mail.js";
+import { mountFriends } from "./views/friends.js";
 import { mountPlaceholder } from "./views/placeholder.js";
 
 const viewRoot = document.querySelector("#viewRoot");
@@ -22,6 +23,7 @@ const ROUTES = {
     mount: (r) => mountInventory(r, modalHost),
   },
   mail: { title: "MAIL", mount: (r) => mountMail(r, modalHost) },
+  friends: { title: "FRIENDS", mount: (r) => mountFriends(r, modalHost) },
 };
 
 function renderRoute() {
@@ -54,7 +56,6 @@ repo.subscribeUnread((payload) => {
   store.syncUnreadFromStorage(payload.userId, payload.unread);
 });
 
-// Global incoming-message watcher
 repo.subscribeChat((payload) => {
   if (!store.userId) return;
   const record = payload?.record;
@@ -79,19 +80,23 @@ repo.subscribeChat((payload) => {
   }
 });
 
-// Global incoming-mail watcher (persists until unread mail is actually read)
 repo.subscribeMail((payload) => {
   if (!store.userId) return;
   const rec = payload?.record;
-  const isRecipient = Array.isArray(rec?.toUserIds)
-    ? rec.toUserIds.includes(store.userId)
-    : true;
-  if (!isRecipient) return;
+  const recipients = Array.isArray(rec?.toUserIds) ? rec.toUserIds : null;
+
+  if (recipients) {
+    const watchedIds =
+      store.role === "admin"
+        ? repo.getAdminManagedPersonaIds(store.userId)
+        : [store.userId];
+    const matches = recipients.some((id) => watchedIds.includes(id));
+    if (!matches) return;
+  }
 
   store.syncMailUnreadFromRepo();
 });
 
-// Global incoming-trade watcher (lights up nav button + Inventory tile `!`)
 function syncIncomingTradeBadge() {
   if (!store.userId) return;
   const incoming = repo.getIncomingTrades(store.userId);
@@ -102,7 +107,6 @@ repo.subscribeTrades(() => {
   syncIncomingTradeBadge();
 });
 
-// Keep Home's equipped item names aligned with structured inventory records
 repo.subscribeInventory(() => {
   if (!store.userId || !store.player) return;
   const equippedNames = repo

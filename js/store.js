@@ -37,6 +37,7 @@ export const store = {
   unread: {},
   chatActiveChannel: null,
   mailActiveFolder: null,
+  mailPersonaId: null,
 
   subscribe(fn) {
     listeners.add(fn);
@@ -51,6 +52,7 @@ export const store = {
     this.route = "home";
     this.chatActiveChannel = null;
     this.mailActiveFolder = null;
+    this.mailPersonaId = userId;
     this.player = repo.loadPlayerState(userId);
     this.unread = normalizeUnread(repo.loadUnread(userId));
     repo.setSession(userId);
@@ -63,6 +65,7 @@ export const store = {
     this.route = "home";
     this.chatActiveChannel = null;
     this.mailActiveFolder = null;
+    this.mailPersonaId = null;
     this.player = null;
     this.unread = {};
     repo.setSession(null);
@@ -96,6 +99,14 @@ export const store = {
     this.mailActiveFolder = folder;
     this.emit("mailFolder", folder);
   },
+  setMailPersona(personaId) {
+    if (this.role !== "admin") {
+      this.mailPersonaId = this.userId;
+      return;
+    }
+    this.mailPersonaId = personaId || this.userId;
+    this.emit("mailPersona", this.mailPersonaId);
+  },
   setUnread(route, value = true) {
     if (!this.userId) return;
     const current = normalizeUnread(this.unread);
@@ -107,7 +118,10 @@ export const store = {
   },
   syncMailUnreadFromRepo() {
     if (!this.userId) return;
-    const count = repo.getUnreadMailCount(this.userId);
+    const count =
+      this.role === "admin"
+        ? repo.getAggregateUnreadMailCount(this.userId)
+        : repo.getUnreadMailCount(this.userId);
     this.setUnread("mail", count > 0);
   },
   setChatChannelUnread(channel, value = true) {

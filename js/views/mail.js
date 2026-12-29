@@ -2,6 +2,7 @@ import {
   USERS,
   repo,
   getUserColor,
+  getContactName,
   resolveUserIdByNameOrId,
   isAuthorizedMediaSender,
 } from "../repo.js";
@@ -33,11 +34,84 @@ function identitySpanHTML(userId, label) {
 }
 
 export function mountMail(root, modalHost) {
+  const isAdmin = store.role === "admin";
   let activeFolder = "inbox";
+  let personaMenuOpen = false;
   let modalEscHandler = null;
+
+  if (!isAdmin) {
+    store.setMailPersona(store.userId);
+  } else if (!store.mailPersonaId) {
+    store.setMailPersona(store.userId);
+  }
+
+  function getActivePersonaId() {
+    return isAdmin ? store.mailPersonaId || store.userId : store.userId;
+  }
+
+  function getPersonaOptions() {
+    const npcs = repo.loadNpcs();
+    return [
+      {
+        id: store.userId,
+        label: `${getContactName(store.userId)} (Admin)`,
+        color: getUserColor(store.userId),
+        unreadCount: repo.getUnreadMailCount(store.userId),
+      },
+      ...npcs.map((n) => ({
+        id: n.id,
+        label: `${n.name} (NPC)`,
+        color: n.color || getUserColor(n.id),
+        unreadCount: repo.getUnreadMailCount(n.id),
+      })),
+    ];
+  }
+
+  function getFriendPickerContacts(personaId) {
+    const contacts = [];
+    Object.entries(USERS).forEach(([id, cfg]) => {
+      if (id === personaId) return;
+      contacts.push({
+        id,
+        label: cfg.defaults?.name || id,
+        color: cfg.color || getUserColor(id),
+      });
+    });
+    repo.loadNpcs().forEach((n) => {
+      if (n.id === personaId) return;
+      contacts.push({
+        id: n.id,
+        label: n.name,
+        color: n.color || getUserColor(n.id),
+      });
+    });
+    return contacts;
+  }
 
   root.innerHTML = `
     <section class="mailView">
+      ${
+        isAdmin
+          ? `
+        <div class="mailPersonaBar" id="mailPersonaBar">
+          <span class="mailPersonaBar__label">Act As</span>
+          <div class="mailPersonaDropdown" id="mailPersonaDropdown">
+            <button type="button" class="mailPersonaTrigger" id="mailPersonaTrigger" aria-expanded="false">
+              <span class="mailPersonaTrigger__left">
+                <span class="userSelect__swatch" id="mailPersonaSwatch"></span>
+                <span id="mailPersonaLabel"></span>
+              </span>
+              <span class="mailPersonaTrigger__right">
+                <span class="chatMsg__badge mailPersonaBadge" id="mailPersonaTriggerBadge" hidden aria-hidden="true">!</span>
+                <span class="userSelect__caret">▾</span>
+              </span>
+            </button>
+            <div class="mailPersonaMenu" id="mailPersonaMenu" hidden role="listbox"></div>
+          </div>
+        </div>
+      `
+          : ""
+      }
       <div class="mailTopBar">
         <div class="chatTabs chatTabs--two mailTabs" role="tablist">
           <button class="chatTab mailTab ${activeFolder === "inbox" ? "chatTab--active" : ""}" type="button" role="tab" data-folder="inbox">
@@ -59,6 +133,66 @@ export function mountMail(root, modalHost) {
   const inboxBadge = root.querySelector("#mailInboxBadge");
   const composeBtn = root.querySelector("#mailComposeBtn");
   const tabs = Array.from(root.querySelectorAll(".mailTab"));
+
+  const personaBar = root.querySelector("#mailPersonaBar");
+  const personaDropdown = root.querySelector("#mailPersonaDropdown");
+  const personaTrigger = root.querySelector("#mailPersonaTrigger");
+  const personaSwatch = root.querySelector("#mailPersonaSwatch");
+  const personaLabel = root.querySelector("#mailPersonaLabel");
+  const personaTriggerBadge = root.querySelector("#mailPersonaTriggerBadge");
+  const personaMenu = root.querySelector("#mailPersonaMenu");
+
+  function renderPersonaDropdown() {
+    if (!isAdmin || !personaDropdown) return;
+    const activeId = getActivePersonaId();
+    const options = getPersonaOptions();
+    const activeOpt =
+      options.find((o) => o.id === activeId) || options[0] || null;
+    const anyUnread = options.some((o) => o.unreadCount > 0);
+
+    if (activeOpt) {
+      personaLabel.textContent = activeOpt.label;
+      personaSwatch.style.setProperty("--user-color", activeOpt.color);
+      personaTrigger.style.setProperty("--user-color", activeOpt.color);
+    }
+    personaTriggerBadge.hidden = !anyUnread;
+    personaBar.classList.toggle("mailPersonaBar--unread", anyUnread);
+    personaTrigger.setAttribute("aria-expanded", String(personaMenuOpen));
+    personaMenu.hidden = !personaMenuOpen;
+
+    personaMenu.innerHTML = options
+      .map((o) => {
+        const isSelected = o.id === activeId;
+        const hasUnread = o.unreadCount > 0;
+        return `
+          <button
+            type="button"
+            role="option"
+            aria-selected="${isSelected}"
+            class="mailPersonaOption ${isSelected ? "mailPersonaOption--selected" : ""} ${hasUnread ? "mailPersonaOption--unread" : ""}"
+            data-persona-id="${escapeHtml(o.id)}"
+            style="--user-color:${o.color}"
+          >
+            <span class="mailPersonaOption__left">
+              <span class="userSelect__swatch" style="--user-color:${o.color}"></span>
+              <span>${escapeHtml(o.label)}</span>
+            </span>
+            ${hasUnread ? `<span class="chatMsg__badge mailPersonaBadge" aria-label="Unread mail">!</span>` : ""}
+          </button>
+        `;
+      })
+      .join("");
+
+    personaMenu.querySelectorAll(".mailPersonaOption").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.setMailPersona(btn.dataset.personaId);
+        personaMenuOpen = false;
+        renderPersonaDropdown();
+        renderList();
+        syncFolderBadges();
+      });
+    });
+  }
 
   function closeModal() {
     if (!modalHost) return;
@@ -92,32 +226,40 @@ export function mountMail(root, modalHost) {
   }
 
   function syncFolderBadges() {
-    const unreadCount = repo.getUnreadMailCount(store.userId);
-    const showInboxBadge = unreadCount > 0;
-    inboxBadge.hidden = !showInboxBadge;
+    const personaId = getActivePersonaId();
+    const personaUnreadCount = repo.getUnreadMailCount(personaId);
+    const totalUnreadCount = isAdmin
+      ? repo.getAggregateUnreadMailCount(store.userId)
+      : personaUnreadCount;
+
+    inboxBadge.hidden = personaUnreadCount === 0;
     tabs.forEach((tab) => {
       const f = tab.dataset.folder;
       tab.classList.toggle("chatTab--active", f === activeFolder);
-      tab.classList.toggle("chatTab--unread", f === "inbox" && showInboxBadge);
+      tab.classList.toggle(
+        "chatTab--unread",
+        f === "inbox" && personaUnreadCount > 0,
+      );
     });
-    store.setUnread("mail", unreadCount > 0);
+
+    store.setUnread("mail", totalUnreadCount > 0);
+    renderPersonaDropdown();
   }
 
   function openComposeModal(preset = {}) {
-    const currentName =
-      store.player?.name || USERS[store.userId]?.defaults?.name || store.userId;
+    const personaId = getActivePersonaId();
+    const currentName = getContactName(personaId);
 
     const initialRecipients = Array.isArray(preset.to)
       ? preset.to.map((x) => String(x).trim()).filter(Boolean)
       : [];
 
-    const friendEntries = Object.entries(USERS).filter(
-      ([id]) => id !== store.userId,
-    );
+    const friendContacts = getFriendPickerContacts(personaId);
 
     openModal(
       `
         <h2 class="modal__title">Compose Mail</h2>
+        <p class="mailComposeAs">Sending as ${identitySpanHTML(personaId, currentName)}</p>
         <div class="mailField">
           <div class="mailField__top">
             <label class="mailField__label" for="mailToInput">To</label>
@@ -126,12 +268,11 @@ export function mountMail(root, modalHost) {
           <div class="mailChips" id="mailChips"></div>
           <input type="text" id="mailToInput" class="mailInput" placeholder="Names or IDs (comma-separated)…" autocomplete="off" />
           <div class="mailFriendMenu" id="mailFriendMenu" hidden>
-            ${friendEntries
-              .map(([id, cfg]) => {
-                const label = cfg.defaults?.name || id;
-                const color = cfg.color || getUserColor(id);
-                return `<button type="button" class="mailFriendOption" data-name="${escapeHtml(label)}" style="--user-color:${color}">${escapeHtml(label)}</button>`;
-              })
+            ${friendContacts
+              .map(
+                (c) =>
+                  `<button type="button" class="mailFriendOption" data-name="${escapeHtml(c.label)}" style="--user-color:${c.color}">${escapeHtml(c.label)}</button>`,
+              )
               .join("")}
           </div>
         </div>
@@ -233,7 +374,7 @@ export function mountMail(root, modalHost) {
             const body = modalHost.querySelector("#mailBodyInput").value;
 
             repo.sendMail({
-              fromUserId: store.userId,
+              fromUserId: personaId,
               fromName: currentName,
               toInputs: recipients,
               subject,
@@ -252,8 +393,9 @@ export function mountMail(root, modalHost) {
   }
 
   function openReaderModal(msg) {
+    const personaId = getActivePersonaId();
     if (activeFolder === "inbox") {
-      repo.markMailRead(msg.id, store.userId);
+      repo.markMailRead(msg.id, personaId);
       renderList();
       syncFolderBadges();
     }
@@ -312,16 +454,16 @@ export function mountMail(root, modalHost) {
           .addEventListener("click", cleanup);
 
         const quoted = `\n\n--- Forwarded / Quoted from ${msg.fromName} (${formatDateTime(msg.createdAt)}) ---\n${msg.body || ""}`;
+        const isUnknownSender =
+          msg.isSystemBounce ||
+          String(msg.fromUserId || "").startsWith("unknown:") ||
+          String(msg.fromUserId || "").startsWith("mystery:") ||
+          !resolveUserIdByNameOrId(msg.fromUserId);
 
         modalHost
           .querySelector("#mailReplyBtn")
           .addEventListener("click", () => {
-            const isBounceOrUnknown =
-              msg.isSystemBounce ||
-              String(msg.fromUserId || "").startsWith("unknown:") ||
-              String(msg.fromUserId || "").startsWith("mystery:") ||
-              !USERS[msg.fromUserId];
-            const replyTarget = isBounceOrUnknown
+            const replyTarget = isUnknownSender
               ? [msg.fromName || msg.fromUserId || "unknown"]
               : [msg.fromName || msg.fromUserId];
 
@@ -340,18 +482,13 @@ export function mountMail(root, modalHost) {
           .querySelector("#mailReplyAllBtn")
           .addEventListener("click", () => {
             const participants = new Set();
-            const isUnknownSender =
-              msg.isSystemBounce ||
-              String(msg.fromUserId || "").startsWith("unknown:") ||
-              String(msg.fromUserId || "").startsWith("mystery:") ||
-              !USERS[msg.fromUserId];
             if (isUnknownSender) {
               participants.add(msg.fromName || msg.fromUserId || "unknown");
-            } else if (msg.fromUserId !== store.userId) {
+            } else if (msg.fromUserId !== personaId) {
               participants.add(msg.fromName || msg.fromUserId);
             }
             (msg.toUserIds || []).forEach((uid, i) => {
-              if (uid && uid !== store.userId) {
+              if (uid && uid !== personaId) {
                 participants.add(msg.toNames?.[i] || uid);
               }
             });
@@ -384,7 +521,8 @@ export function mountMail(root, modalHost) {
   }
 
   function renderList() {
-    const msgs = repo.loadMail(activeFolder, store.userId);
+    const personaId = getActivePersonaId();
+    const msgs = repo.loadMail(activeFolder, personaId);
     if (!msgs.length) {
       listEl.innerHTML = `<p class="chatEmpty">No ${activeFolder} mail yet.</p>`;
       return;
@@ -394,7 +532,7 @@ export function mountMail(root, modalHost) {
       .map((m) => {
         const isUnread =
           activeFolder === "inbox" &&
-          (!Array.isArray(m.readBy) || !m.readBy.includes(store.userId));
+          (!Array.isArray(m.readBy) || !m.readBy.includes(personaId));
         const partyId =
           activeFolder === "sent" ? m.toUserIds?.[0] || "" : m.fromUserId;
         const partyLabel =
@@ -434,6 +572,24 @@ export function mountMail(root, modalHost) {
     });
   }
 
+  const onOutsideClick = (e) => {
+    if (
+      personaMenuOpen &&
+      personaDropdown &&
+      !personaDropdown.contains(e.target)
+    ) {
+      personaMenuOpen = false;
+      renderPersonaDropdown();
+    }
+  };
+  document.addEventListener("click", onOutsideClick);
+
+  personaTrigger?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    personaMenuOpen = !personaMenuOpen;
+    renderPersonaDropdown();
+  });
+
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       activeFolder = tab.dataset.folder;
@@ -446,9 +602,17 @@ export function mountMail(root, modalHost) {
   composeBtn.addEventListener("click", () => openComposeModal());
 
   store.setMailActiveFolder(activeFolder);
+  renderPersonaDropdown();
+  renderList();
   syncFolderBadges();
 
   const unsubMail = repo.subscribeMail(() => {
+    renderList();
+    syncFolderBadges();
+  });
+
+  const unsubNpcs = repo.subscribeNpcs(() => {
+    renderPersonaDropdown();
     renderList();
     syncFolderBadges();
   });
@@ -457,11 +621,10 @@ export function mountMail(root, modalHost) {
     if (ev === "unread") syncFolderBadges();
   });
 
-  renderList();
-  syncFolderBadges();
-
   return () => {
+    document.removeEventListener("click", onOutsideClick);
     unsubMail();
+    unsubNpcs();
     unsubUnread();
     closeModal();
     store.setMailActiveFolder(null);

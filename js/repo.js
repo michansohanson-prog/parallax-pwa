@@ -6,6 +6,7 @@ const CHAT_SEEN_PREFIX = "parallax.chat_seen.v1:";
 const MAIL_SEEN_PREFIX = "parallax.mail_seen.v1:";
 const CHAT_KEY = "parallax.chat.v1";
 const MAIL_KEY = "parallax.mail.v1";
+const NPCS_KEY = "parallax.npcs.v1";
 const INVENTORY_KEY = "parallax.inventory.v1";
 const TRADES_KEY = "parallax.trades.v1";
 
@@ -86,6 +87,9 @@ export const USERS = {
       level: 12,
       maxHp: 340,
       gold: 1250,
+      affiliation: "Vanguard",
+      location: "Spire District",
+      notes: "Point blade and primary scout.",
       items: ["Emberfang Blade", "Voidweave Cloak", "Starforge Charm"],
     },
   },
@@ -93,25 +97,61 @@ export const USERS = {
     pass: "p2",
     role: "player",
     color: "#ff3ea5",
-    defaults: { name: "Vex", level: 1, maxHp: 12, gold: 50, items: [] },
+    defaults: {
+      name: "Vex",
+      level: 1,
+      maxHp: 12,
+      gold: 50,
+      affiliation: "Vanguard",
+      location: "Spire District",
+      notes: "Cipher breaker and flanker.",
+      items: [],
+    },
   },
   player3: {
     pass: "p3",
     role: "player",
     color: "#ffcf40",
-    defaults: { name: "Lyra", level: 1, maxHp: 10, gold: 50, items: [] },
+    defaults: {
+      name: "Lyra",
+      level: 1,
+      maxHp: 10,
+      gold: 50,
+      affiliation: "Vanguard",
+      location: "Spire District",
+      notes: "Relic scholar and support.",
+      items: [],
+    },
   },
   player4: {
     pass: "p4",
     role: "player",
     color: "#38bdf8",
-    defaults: { name: "Kael", level: 1, maxHp: 14, gold: 50, items: [] },
+    defaults: {
+      name: "Kael",
+      level: 1,
+      maxHp: 14,
+      gold: 50,
+      affiliation: "Vanguard",
+      location: "Spire District",
+      notes: "Frontline shield and quartermaster.",
+      items: [],
+    },
   },
   player5: {
     pass: "p5",
     role: "player",
     color: "#22c55e",
-    defaults: { name: "Nyx", level: 1, maxHp: 11, gold: 50, items: [] },
+    defaults: {
+      name: "Nyx",
+      level: 1,
+      maxHp: 11,
+      gold: 50,
+      affiliation: "Vanguard",
+      location: "Spire District",
+      notes: "Shadow runner and courier.",
+      items: [],
+    },
   },
   admin: {
     pass: "dm-secret",
@@ -122,16 +162,42 @@ export const USERS = {
       level: 99,
       maxHp: 999,
       gold: 9999,
+      affiliation: "Archon Relay",
+      location: "Signal Sanctum",
+      notes: "Campaign overseer.",
       items: ["Chrono Ledger"],
     },
   },
 };
 
+const SEED_NPCS = [
+  {
+    id: "npc:friendone",
+    name: "FriendOne",
+    color: "#f97316",
+    affiliation: "Dockside Guild",
+    location: "Pier 04",
+    notes: "Trades contraband charts for clean fuel cells.",
+  },
+  {
+    id: "npc:bananatwo",
+    name: "BananaTwo",
+    color: "#eab308",
+    affiliation: "Sunmarket Brokers",
+    location: "Atrium Bazaar",
+    notes: "Knows every rumor before the bells ring.",
+  },
+];
+
 export function isAuthorizedMediaSender(userId) {
   if (!userId) return false;
   if (userId === "admin" || USERS[userId]?.role === "admin") return true;
   const lower = String(userId).toLowerCase();
-  return lower.startsWith("unknown:") || lower.startsWith("mystery:");
+  return (
+    lower.startsWith("unknown:") ||
+    lower.startsWith("mystery:") ||
+    lower.startsWith("npc:")
+  );
 }
 
 const SEED_MAIL = [
@@ -164,28 +230,6 @@ const SEED_MAIL = [
     isSystemBounce: false,
   },
 ];
-
-export function getUserColor(userId) {
-  if (userId && USERS[userId]?.color) return USERS[userId].color;
-  const key = String(userId || "");
-  let hash = 0;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-  }
-  return FALLBACK_USER_COLORS[hash % FALLBACK_USER_COLORS.length];
-}
-
-export function resolveUserIdByNameOrId(raw) {
-  const cleaned = String(raw || "").trim();
-  if (!cleaned) return null;
-  const lower = cleaned.toLowerCase();
-  if (USERS[lower]) return lower;
-  for (const [id, cfg] of Object.entries(USERS)) {
-    const display = (cfg.defaults?.name || "").toLowerCase();
-    if (display && display === lower) return id;
-  }
-  return null;
-}
 
 const bus =
   typeof BroadcastChannel !== "undefined"
@@ -225,6 +269,30 @@ function subscribeBus(topic, storageKeyOrPrefix, onUpdate) {
     window.removeEventListener("storage", onStorage);
     bus?.removeEventListener("message", onMessage);
   };
+}
+
+function readAllNpcs() {
+  try {
+    const raw = localStorage.getItem(NPCS_KEY);
+    if (raw === null) {
+      const seeded = SEED_NPCS.map((n) => ({ ...n }));
+      localStorage.setItem(NPCS_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAllNpcs(npcs) {
+  try {
+    localStorage.setItem(NPCS_KEY, JSON.stringify(npcs));
+  } catch (e) {
+    console.warn("NPC save failed:", e);
+  }
+  publishBus("npcs", { npcs });
 }
 
 function readAllChat() {
@@ -351,6 +419,42 @@ function syncUserUnreadInventoryFlag(userId) {
   publishBus("unread", { userId, unread: next });
 }
 
+export function getUserColor(userId) {
+  if (userId && USERS[userId]?.color) return USERS[userId].color;
+  const npc = readAllNpcs().find((n) => n.id === userId);
+  if (npc?.color) return npc.color;
+  const key = String(userId || "");
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return FALLBACK_USER_COLORS[hash % FALLBACK_USER_COLORS.length];
+}
+
+export function getContactName(userId) {
+  if (USERS[userId]?.defaults?.name) return USERS[userId].defaults.name;
+  const npc = readAllNpcs().find((n) => n.id === userId);
+  return npc?.name || userId || "Unknown";
+}
+
+export function resolveUserIdByNameOrId(raw) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (USERS[lower]) return lower;
+  for (const [id, cfg] of Object.entries(USERS)) {
+    const display = (cfg.defaults?.name || "").toLowerCase();
+    if (display && display === lower) return id;
+  }
+  const npcs = readAllNpcs();
+  const npcMatch = npcs.find(
+    (n) =>
+      String(n.id).toLowerCase() === lower ||
+      String(n.name).toLowerCase() === lower,
+  );
+  return npcMatch ? npcMatch.id : null;
+}
+
 export const repo = {
   getSession() {
     try {
@@ -367,6 +471,67 @@ export const repo = {
       console.warn("Session save failed:", e);
     }
   },
+
+  // ===== Friends & NPCs =====
+  loadNpcs() {
+    return readAllNpcs();
+  },
+  addNpc({ name, affiliation = "", location = "", notes = "", color = "" }) {
+    const cleanName = String(name || "").trim();
+    if (!cleanName) return null;
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const id = `npc:${slug}-${Date.now().toString(36).slice(-4)}`;
+    const npcs = readAllNpcs();
+    const record = {
+      id,
+      name: cleanName,
+      color: color || getUserColor(id),
+      affiliation: String(affiliation || "").trim() || "Independent",
+      location: String(location || "").trim() || "Unknown",
+      notes: String(notes || "").trim(),
+    };
+    npcs.push(record);
+    writeAllNpcs(npcs);
+    return record;
+  },
+  updateNpc(npcId, patch) {
+    const npcs = readAllNpcs();
+    const next = npcs.map((n) => (n.id === npcId ? { ...n, ...patch } : n));
+    writeAllNpcs(next);
+  },
+  subscribeNpcs(onUpdate) {
+    return subscribeBus("npcs", NPCS_KEY, onUpdate);
+  },
+  getFriendsRoster(viewerUserId) {
+    const party = Object.entries(USERS)
+      .filter(([, cfg]) => cfg.role === "player")
+      .map(([id, cfg]) => {
+        const state = this.loadPlayerState(id);
+        return {
+          id,
+          kind: "party",
+          name: state.name || cfg.defaults?.name || id,
+          color: cfg.color || getUserColor(id),
+          affiliation:
+            state.affiliation || cfg.defaults?.affiliation || "Party",
+          location: state.location || cfg.defaults?.location || "Unknown",
+          notes: state.notes || cfg.defaults?.notes || "",
+        };
+      });
+
+    const npcs = readAllNpcs().map((n) => ({
+      id: n.id,
+      kind: "npc",
+      name: n.name,
+      color: n.color || getUserColor(n.id),
+      affiliation: n.affiliation || "Independent",
+      location: n.location || "Unknown",
+      notes: n.notes || "",
+    }));
+
+    return { party, npcs, viewerUserId };
+  },
+
   loadPlayerState(userId) {
     const base = {
       ...USERS[userId].defaults,
@@ -542,6 +707,26 @@ export const repo = {
       (m) => !Array.isArray(m.readBy) || !m.readBy.includes(userId),
     ).length;
   },
+  getAdminManagedPersonaIds(adminUserId = "admin") {
+    const ids = [adminUserId];
+    readAllNpcs().forEach((n) => {
+      if (n?.id && !ids.includes(n.id)) ids.push(n.id);
+    });
+    return ids;
+  },
+  getUnreadMailCountByPersona(userId) {
+    return this.getUnreadMailCount(userId);
+  },
+  getAggregateUnreadMailCount(userId) {
+    if (USERS[userId]?.role !== "admin") {
+      return this.getUnreadMailCount(userId);
+    }
+    const personaIds = this.getAdminManagedPersonaIds(userId);
+    return personaIds.reduce(
+      (sum, pid) => sum + this.getUnreadMailCount(pid),
+      0,
+    );
+  },
   markMailRead(mailId, userId) {
     const all = readAllMail();
     let changed = false;
@@ -579,7 +764,7 @@ export const repo = {
       if (uid) {
         if (!resolvedIds.includes(uid)) {
           resolvedIds.push(uid);
-          resolvedNames.push(USERS[uid]?.defaults?.name || uid);
+          resolvedNames.push(getContactName(uid));
         }
       } else {
         unknownRecipients.push(token);
@@ -590,7 +775,7 @@ export const repo = {
     const record = {
       id: `mail-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       fromUserId,
-      fromName: fromName || USERS[fromUserId]?.defaults?.name || fromUserId,
+      fromName: fromName || getContactName(fromUserId),
       toUserIds: resolvedIds,
       toNames: resolvedNames,
       unknownRecipients,
@@ -620,7 +805,7 @@ export const repo = {
         fromUserId: "system:bounce",
         fromName: "Relay Daemon",
         toUserIds: [fromUserId],
-        toNames: [fromName || USERS[fromUserId]?.defaults?.name || fromUserId],
+        toNames: [fromName || getContactName(fromUserId)],
         unknownRecipients: [],
         subject: `Re: ${record.subject}`,
         body: `Error sending Mail: Unknown recipient (${unknownRecipients.join(", ")}). The signal dissolved before reaching any known dossier.`,
@@ -757,9 +942,9 @@ export const repo = {
     const offer = {
       id: `trd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       fromUserId,
-      fromName: USERS[fromUserId]?.defaults?.name || fromUserId,
+      fromName: getContactName(fromUserId),
       toUserId,
-      toName: USERS[toUserId]?.defaults?.name || toUserId,
+      toName: getContactName(toUserId),
       item: { ...item },
       status: "pending",
       createdAt: new Date().toISOString(),
