@@ -18,6 +18,7 @@ export const store = {
   login(userId) {
     this.userId = userId;
     this.role = USERS[userId].role;
+    this.route = "home";
     this.player = repo.loadPlayerState(userId);
     repo.setSession(userId);
     this.emit("auth", { userId, role: this.role });
@@ -25,6 +26,7 @@ export const store = {
   logout() {
     this.userId = null;
     this.role = "player";
+    this.route = "home";
     this.player = null;
     repo.setSession(null);
     this.emit("auth", null);
