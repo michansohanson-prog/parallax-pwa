@@ -1,4 +1,5 @@
 import { store } from "../store.js";
+import { getUserColor, repo } from "../repo.js";
 
 const GOLD_OPTIONS = [1, 5, 10, 25, 100];
 
@@ -12,14 +13,14 @@ export function mountHome(root, modalHost) {
       </section>
       <section class="stats">
         <article class="stat stat--level">
-          <div class="stat__head"><span class="stat__icon">⚡</span><span class="stat__label">Level</span></div>
+          <div class="stat__head"><span class="stat__icon stat__icon--level">⚡</span><span class="stat__label">Level</span></div>
           <div class="stat__row">
             <div class="stat__value" id="levelVal"></div>
             <button class="btnUpdate" id="levelUpdateBtn" type="button" hidden>Edit</button>
           </div>
         </article>
         <article class="stat stat--hp">
-          <div class="stat__head"><span class="stat__icon">❤</span><span class="stat__label">Max HP</span></div>
+          <div class="stat__head"><span class="stat__icon stat__icon--hp">❤️</span><span class="stat__label">Max HP</span></div>
           <div class="stat__row">
             <div class="stat__value" id="hpVal"></div>
             <button class="btnUpdate" id="hpUpdateBtn" type="button">Update</button>
@@ -36,7 +37,7 @@ export function mountHome(root, modalHost) {
           </div>
         </article>
         <article class="stat stat--items">
-          <div class="stat__head"><span class="stat__icon">✨</span><span class="stat__label">Active Items</span></div>
+          <div class="stat__head"><span class="stat__icon stat__icon--items">✨</span><span class="stat__label">Active Items</span></div>
           <ul class="items" id="itemsList"></ul>
           <div class="addItem">
             <input type="text" id="itemInput" class="addItem__input" placeholder="Equip an item…" maxlength="24" autocomplete="off" />
@@ -141,8 +142,15 @@ export function mountHome(root, modalHost) {
   function render() {
     const p = store.player;
     const isAdmin = store.role === "admin";
-    root.querySelector("#playerName").textContent = p.name;
-    root.querySelector("#adminBadge").hidden = !isAdmin;
+    const userColor = getUserColor(store.userId);
+    const nameEl = root.querySelector("#playerName");
+    nameEl.textContent = p.name;
+    nameEl.style.setProperty("--user-color", userColor);
+
+    const badgeEl = root.querySelector("#adminBadge");
+    badgeEl.hidden = !isAdmin;
+    badgeEl.style.setProperty("--user-color", userColor);
+
     root.querySelector("#levelUpdateBtn").hidden = !isAdmin;
     root.querySelector("#levelVal").textContent = p.level;
     root.querySelector("#hpVal").textContent = p.maxHp.toLocaleString();
@@ -160,10 +168,23 @@ export function mountHome(root, modalHost) {
       rm.type = "button";
       rm.className = "item__remove";
       rm.textContent = "×";
-      rm.setAttribute("aria-label", "Remove item");
+      rm.setAttribute("aria-label", "Unequip item");
       rm.addEventListener("click", () => {
-        const next = p.items.filter((_, i) => i !== idx);
-        store.updatePlayer({ items: next });
+        const inv = repo.loadInventory(store.userId);
+        const match = inv.find(
+          (it) => it.equipped && it.name.toLowerCase() === name.toLowerCase(),
+        );
+        if (match) {
+          const equippedNames = repo.equipInventoryItem(
+            store.userId,
+            match.id,
+            false,
+          );
+          store.updatePlayer({ items: equippedNames });
+        } else {
+          const next = p.items.filter((_, i) => i !== idx);
+          store.updatePlayer({ items: next });
+        }
       });
       li.append(span, rm);
       frag.appendChild(li);
@@ -196,7 +217,33 @@ export function mountHome(root, modalHost) {
     const input = root.querySelector("#itemInput");
     const val = input.value.trim();
     if (!val) return;
-    store.updatePlayer({ items: [...store.player.items, val] });
+    const inv = repo.loadInventory(store.userId);
+    const existing = inv.find(
+      (it) => it.name.toLowerCase() === val.toLowerCase(),
+    );
+    if (existing) {
+      const equippedNames = repo.equipInventoryItem(
+        store.userId,
+        existing.id,
+        true,
+      );
+      store.updatePlayer({ items: equippedNames });
+    } else {
+      const created = {
+        id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: val,
+        rarity: "common",
+        type: "gear",
+        description: "Equipped from Home loadout.",
+        equipped: true,
+      };
+      repo.saveInventory(store.userId, [...inv, created]);
+      const equippedNames = repo
+        .loadInventory(store.userId)
+        .filter((it) => it.equipped)
+        .map((it) => it.name);
+      store.updatePlayer({ items: equippedNames });
+    }
     input.value = "";
   };
   root.querySelector("#addItemBtn").addEventListener("click", addItem);

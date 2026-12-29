@@ -7,11 +7,7 @@ const CHAT_KEY = "parallax.chat.v1";
 const INVENTORY_KEY = "parallax.inventory.v1";
 const TRADES_KEY = "parallax.trades.v1";
 
-const CHAT_CHANNEL_NAME = "parallax.chat.v1";
-const UNREAD_CHANNEL_NAME = "parallax.unread.v1";
-const CHAT_SEEN_CHANNEL_NAME = "parallax.chat_seen.v1";
-const INVENTORY_CHANNEL_NAME = "parallax.inventory.v1";
-const TRADES_CHANNEL_NAME = "parallax.trades.v1";
+const BUS_CHANNEL_NAME = "parallax.bus.v1";
 
 export const RARITY_ORDER = {
   common: 1,
@@ -21,6 +17,17 @@ export const RARITY_ORDER = {
   legendary: 5,
 };
 
+const FALLBACK_USER_COLORS = [
+  "#00e8ff",
+  "#ff3ea5",
+  "#ffcf40",
+  "#38bdf8",
+  "#22c55e",
+  "#c084fc",
+  "#fb923c",
+  "#f43f5e",
+];
+
 const ADMIN_STARTER_ITEMS = [
   {
     id: "inv-admin-1",
@@ -28,6 +35,7 @@ const ADMIN_STARTER_ITEMS = [
     rarity: "common",
     type: "consumables",
     description: "Smells of tallow; buys thirty minutes of honest light.",
+    equipped: false,
   },
   {
     id: "inv-admin-2",
@@ -36,6 +44,7 @@ const ADMIN_STARTER_ITEMS = [
     type: "gear",
     description:
       "Sheds drizzle and keeps the hood from slipping in crosswinds.",
+    equipped: false,
   },
   {
     id: "inv-admin-3",
@@ -44,6 +53,7 @@ const ADMIN_STARTER_ITEMS = [
     type: "consumables",
     description:
       "Fizzing azure draught that knits hairline fractures on contact.",
+    equipped: false,
   },
   {
     id: "inv-admin-4",
@@ -51,6 +61,7 @@ const ADMIN_STARTER_ITEMS = [
     rarity: "epic",
     type: "gear",
     description: "Faceted obsidian buckler that bends stray hexes off-angle.",
+    equipped: false,
   },
   {
     id: "inv-admin-5",
@@ -59,6 +70,7 @@ const ADMIN_STARTER_ITEMS = [
     type: "artifacts",
     description:
       "Hums with barometric pressure; answers only to a sworn ledger.",
+    equipped: false,
   },
 ];
 
@@ -66,6 +78,7 @@ export const USERS = {
   player1: {
     pass: "p1",
     role: "player",
+    color: "#00e8ff",
     defaults: {
       name: "Aetherion",
       level: 12,
@@ -77,26 +90,31 @@ export const USERS = {
   player2: {
     pass: "p2",
     role: "player",
+    color: "#ff3ea5",
     defaults: { name: "Vex", level: 1, maxHp: 12, gold: 50, items: [] },
   },
   player3: {
     pass: "p3",
     role: "player",
+    color: "#ffcf40",
     defaults: { name: "Lyra", level: 1, maxHp: 10, gold: 50, items: [] },
   },
   player4: {
     pass: "p4",
     role: "player",
+    color: "#38bdf8",
     defaults: { name: "Kael", level: 1, maxHp: 14, gold: 50, items: [] },
   },
   player5: {
     pass: "p5",
     role: "player",
+    color: "#22c55e",
     defaults: { name: "Nyx", level: 1, maxHp: 11, gold: 50, items: [] },
   },
   admin: {
     pass: "dm-secret",
     role: "admin",
+    color: "#c084fc",
     defaults: {
       name: "GM",
       level: 99,
@@ -107,17 +125,56 @@ export const USERS = {
   },
 };
 
-function makeChannel(name) {
-  return typeof BroadcastChannel !== "undefined"
-    ? new BroadcastChannel(name)
-    : null;
+export function getUserColor(userId) {
+  if (userId && USERS[userId]?.color) return USERS[userId].color;
+  const key = String(userId || "");
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return FALLBACK_USER_COLORS[hash % FALLBACK_USER_COLORS.length];
 }
 
-const chatBroadcast = makeChannel(CHAT_CHANNEL_NAME);
-const unreadBroadcast = makeChannel(UNREAD_CHANNEL_NAME);
-const chatSeenBroadcast = makeChannel(CHAT_SEEN_CHANNEL_NAME);
-const inventoryBroadcast = makeChannel(INVENTORY_CHANNEL_NAME);
-const tradesBroadcast = makeChannel(TRADES_CHANNEL_NAME);
+// Single multiplexed BroadcastChannel bus (replaces per-domain channels).
+const bus =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(BUS_CHANNEL_NAME)
+    : null;
+
+function publishBus(topic, payload = {}) {
+  bus?.postMessage({ topic, ...payload });
+}
+
+function subscribeBus(topic, storageKeyOrPrefix, onUpdate) {
+  const onStorage = (e) => {
+    if (!e.key) return;
+    if (storageKeyOrPrefix.endsWith(":")) {
+      if (e.key.startsWith(storageKeyOrPrefix)) {
+        const userId = e.key.slice(storageKeyOrPrefix.length);
+        let parsed = {};
+        try {
+          parsed = e.newValue ? JSON.parse(e.newValue) : {};
+        } catch {
+          parsed = {};
+        }
+        onUpdate({ source: "storage", topic, userId, data: parsed });
+      }
+    } else if (e.key === storageKeyOrPrefix) {
+      onUpdate({ source: "storage", topic });
+    }
+  };
+  const onMessage = (e) => {
+    if (e.data?.topic === topic) {
+      onUpdate({ source: "broadcast", ...e.data });
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  bus?.addEventListener("message", onMessage);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    bus?.removeEventListener("message", onMessage);
+  };
+}
 
 function readAllChat() {
   try {
@@ -146,7 +203,7 @@ function writeAllInventories(all) {
   } catch (e) {
     console.warn("Inventory save failed:", e);
   }
-  inventoryBroadcast?.postMessage({ type: "inventory:update" });
+  publishBus("inventory");
 }
 
 function readAllTrades() {
@@ -164,11 +221,55 @@ function writeAllTrades(trades) {
   } catch (e) {
     console.warn("Trades save failed:", e);
   }
-  tradesBroadcast?.postMessage({ type: "trades:update" });
+  publishBus("trades");
 }
 
 function cloneItems(items) {
-  return items.map((item) => ({ ...item }));
+  return items.map((item) => ({ ...item, equipped: Boolean(item.equipped) }));
+}
+
+function normalizeInventoryItem(item, index = 0) {
+  if (typeof item === "string") {
+    return {
+      id: `inv-legacy-${index}-${item.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      name: item,
+      rarity: "common",
+      type: "gear",
+      description: "Imported from legacy active loadout.",
+      equipped: true,
+    };
+  }
+  return {
+    id: item.id || `inv-${Date.now()}-${index}`,
+    name: String(item.name || "Unnamed Item"),
+    rarity: item.rarity || "common",
+    type: item.type || "gear",
+    description: item.description || "",
+    equipped: Boolean(item.equipped),
+  };
+}
+
+function syncUserUnreadInventoryFlag(userId) {
+  const incomingCount = readAllTrades().filter(
+    (t) => t.toUserId === userId && t.status === "pending",
+  ).length;
+  let current = {};
+  try {
+    current = JSON.parse(localStorage.getItem(UNREAD_PREFIX + userId) || "{}");
+  } catch {
+    current = {};
+  }
+  const hasUnread = incomingCount > 0;
+  if (Boolean(current.inventory) === hasUnread) return;
+  const next = { ...current };
+  if (hasUnread) next.inventory = true;
+  else delete next.inventory;
+  try {
+    localStorage.setItem(UNREAD_PREFIX + userId, JSON.stringify(next));
+  } catch (e) {
+    console.warn("Unread sync failed:", e);
+  }
+  publishBus("unread", { userId, unread: next });
 }
 
 export const repo = {
@@ -194,10 +295,19 @@ export const repo = {
     };
     try {
       const raw = localStorage.getItem(STATE_PREFIX + userId);
-      if (raw) return { ...base, ...JSON.parse(raw) };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const merged = { ...base, ...parsed };
+        merged.items = this.reconcileHomeItemsWithInventory(
+          userId,
+          merged.items,
+        );
+        return merged;
+      }
     } catch (e) {
       console.warn("State load failed:", e);
     }
+    base.items = this.reconcileHomeItemsWithInventory(userId, base.items);
     return base;
   },
   savePlayerState(userId, nextState) {
@@ -223,36 +333,26 @@ export const repo = {
     } catch (e) {
       console.warn("Unread save failed:", e);
     }
-    unreadBroadcast?.postMessage({
-      type: "unread:update",
-      userId,
-      unread: unreadMap,
-    });
+    publishBus("unread", { userId, unread: unreadMap });
   },
   subscribeUnread(onUpdate) {
-    const onStorage = (e) => {
-      if (e.key && e.key.startsWith(UNREAD_PREFIX)) {
-        const userId = e.key.slice(UNREAD_PREFIX.length);
-        let unread = {};
-        try {
-          unread = e.newValue ? JSON.parse(e.newValue) : {};
-        } catch {
-          unread = {};
-        }
-        onUpdate({ source: "storage", type: "unread:update", userId, unread });
+    return subscribeBus("unread", UNREAD_PREFIX, (ev) => {
+      if (ev.source === "storage") {
+        onUpdate({
+          source: "storage",
+          type: "unread:update",
+          userId: ev.userId,
+          unread: ev.data,
+        });
+      } else {
+        onUpdate({
+          source: "broadcast",
+          type: "unread:update",
+          userId: ev.userId,
+          unread: ev.unread,
+        });
       }
-    };
-    const onBroadcast = (e) => {
-      if (e.data?.type === "unread:update") {
-        onUpdate({ source: "broadcast", ...e.data });
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    unreadBroadcast?.addEventListener("message", onBroadcast);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      unreadBroadcast?.removeEventListener("message", onBroadcast);
-    };
+    });
   },
   loadChatSeen(userId) {
     try {
@@ -270,36 +370,26 @@ export const repo = {
     } catch (e) {
       console.warn("Chat seen save failed:", e);
     }
-    chatSeenBroadcast?.postMessage({
-      type: "chat_seen:update",
-      userId,
-      seen: seenMap,
-    });
+    publishBus("chat_seen", { userId, seen: seenMap });
   },
   subscribeChatSeen(onUpdate) {
-    const onStorage = (e) => {
-      if (e.key && e.key.startsWith(CHAT_SEEN_PREFIX)) {
-        const userId = e.key.slice(CHAT_SEEN_PREFIX.length);
-        let seen = {};
-        try {
-          seen = e.newValue ? JSON.parse(e.newValue) : {};
-        } catch {
-          seen = {};
-        }
-        onUpdate({ source: "storage", type: "chat_seen:update", userId, seen });
+    return subscribeBus("chat_seen", CHAT_SEEN_PREFIX, (ev) => {
+      if (ev.source === "storage") {
+        onUpdate({
+          source: "storage",
+          type: "chat_seen:update",
+          userId: ev.userId,
+          seen: ev.data,
+        });
+      } else {
+        onUpdate({
+          source: "broadcast",
+          type: "chat_seen:update",
+          userId: ev.userId,
+          seen: ev.seen,
+        });
       }
-    };
-    const onBroadcast = (e) => {
-      if (e.data?.type === "chat_seen:update") {
-        onUpdate({ source: "broadcast", ...e.data });
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    chatSeenBroadcast?.addEventListener("message", onBroadcast);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      chatSeenBroadcast?.removeEventListener("message", onBroadcast);
-    };
+    });
   },
   loadMessages(channel, currentUserId) {
     const all = readAllChat();
@@ -337,57 +427,85 @@ export const repo = {
     } catch (e) {
       console.warn("Chat save failed:", e);
     }
-    chatBroadcast?.postMessage({ type: "chat:update", channel, record });
+    publishBus("chat", { channel, record });
     return all[channel];
   },
   subscribeChat(onUpdate) {
-    const onStorage = (e) => {
-      if (e.key === CHAT_KEY)
-        onUpdate({ source: "storage", type: "chat:update" });
-    };
-    const onBroadcast = (e) => {
-      if (e.data?.type === "chat:update")
-        onUpdate({ source: "broadcast", ...e.data });
-    };
-    window.addEventListener("storage", onStorage);
-    chatBroadcast?.addEventListener("message", onBroadcast);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      chatBroadcast?.removeEventListener("message", onBroadcast);
-    };
+    return subscribeBus("chat", CHAT_KEY, (ev) => {
+      onUpdate({
+        source: ev.source,
+        type: "chat:update",
+        channel: ev.channel,
+        record: ev.record,
+      });
+    });
   },
 
   // ===== Inventory & Trades (Supabase-ready seam) =====
   loadInventory(userId) {
     const all = readAllInventories();
-    if (Array.isArray(all[userId])) return cloneItems(all[userId]);
-    if (userId === "admin") {
-      const seeded = cloneItems(ADMIN_STARTER_ITEMS);
-      all.admin = seeded;
-      writeAllInventories(all);
-      return cloneItems(seeded);
+    if (Array.isArray(all[userId])) {
+      return all[userId].map((it, idx) => normalizeInventoryItem(it, idx));
     }
-    return [];
+    const defaults = USERS[userId]?.defaults?.items || [];
+    const seeded =
+      userId === "admin"
+        ? cloneItems(ADMIN_STARTER_ITEMS)
+        : defaults.map((name, idx) => normalizeInventoryItem(name, idx));
+    all[userId] = seeded;
+    writeAllInventories(all);
+    return cloneItems(seeded);
   },
   saveInventory(userId, items) {
     const all = readAllInventories();
-    all[userId] = cloneItems(items);
+    all[userId] = items.map((it, idx) => normalizeInventoryItem(it, idx));
     writeAllInventories(all);
   },
+  reconcileHomeItemsWithInventory(userId, legacyOrNames = []) {
+    const inv = this.loadInventory(userId);
+    const names = Array.isArray(legacyOrNames)
+      ? legacyOrNames
+          .map((x) => (typeof x === "string" ? x : x?.name))
+          .filter(Boolean)
+      : [];
+
+    let changed = false;
+    const invByLowerName = new Map(
+      inv.map((it) => [it.name.toLowerCase(), it]),
+    );
+
+    for (const name of names) {
+      const key = name.toLowerCase();
+      if (!invByLowerName.has(key)) {
+        const created = normalizeInventoryItem(name, inv.length);
+        inv.push(created);
+        invByLowerName.set(key, created);
+        changed = true;
+      } else {
+        const existing = invByLowerName.get(key);
+        if (!existing.equipped) {
+          existing.equipped = true;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      this.saveInventory(userId, inv);
+    }
+
+    return inv.filter((it) => it.equipped).map((it) => it.name);
+  },
+  equipInventoryItem(userId, itemId, equipped = true) {
+    const inv = this.loadInventory(userId);
+    const next = inv.map((it) =>
+      it.id === itemId ? { ...it, equipped: Boolean(equipped) } : it,
+    );
+    this.saveInventory(userId, next);
+    return next.filter((it) => it.equipped).map((it) => it.name);
+  },
   subscribeInventory(onUpdate) {
-    const onStorage = (e) => {
-      if (e.key === INVENTORY_KEY) onUpdate({ source: "storage" });
-    };
-    const onBroadcast = (e) => {
-      if (e.data?.type === "inventory:update")
-        onUpdate({ source: "broadcast" });
-    };
-    window.addEventListener("storage", onStorage);
-    inventoryBroadcast?.addEventListener("message", onBroadcast);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      inventoryBroadcast?.removeEventListener("message", onBroadcast);
-    };
+    return subscribeBus("inventory", INVENTORY_KEY, onUpdate);
   },
   loadTrades() {
     return readAllTrades();
@@ -421,6 +539,7 @@ export const repo = {
     };
     trades.push(offer);
     writeAllTrades(trades);
+    syncUserUnreadInventoryFlag(toUserId);
     return offer;
   },
   cancelTradeOffer(tradeId, actorUserId) {
@@ -435,6 +554,7 @@ export const repo = {
     const removed = trades[idx];
     trades.splice(idx, 1);
     writeAllTrades(trades);
+    syncUserUnreadInventoryFlag(removed.toUserId);
     return removed;
   },
   resolveTradeOffer(tradeId, recipientUserId, accept) {
@@ -469,25 +589,16 @@ export const repo = {
       const giftedItem = {
         ...offer.item,
         id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        equipped: false,
       };
       allInv[offer.toUserId] = [...recipientItems, giftedItem];
       writeAllInventories(allInv);
     }
 
+    syncUserUnreadInventoryFlag(recipientUserId);
     return { offer, accepted: Boolean(accept) };
   },
   subscribeTrades(onUpdate) {
-    const onStorage = (e) => {
-      if (e.key === TRADES_KEY) onUpdate({ source: "storage" });
-    };
-    const onBroadcast = (e) => {
-      if (e.data?.type === "trades:update") onUpdate({ source: "broadcast" });
-    };
-    window.addEventListener("storage", onStorage);
-    tradesBroadcast?.addEventListener("message", onBroadcast);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      tradesBroadcast?.removeEventListener("message", onBroadcast);
-    };
+    return subscribeBus("trades", TRADES_KEY, onUpdate);
   },
 };

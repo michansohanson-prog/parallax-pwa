@@ -83,6 +83,16 @@ repo.subscribeTrades(() => {
   syncIncomingTradeBadge();
 });
 
+// Keep Home's equipped item names aligned with structured inventory records
+repo.subscribeInventory(() => {
+  if (!store.userId || !store.player) return;
+  const equippedNames = repo
+    .loadInventory(store.userId)
+    .filter((it) => it.equipped)
+    .map((it) => it.name);
+  store.updatePlayer({ items: equippedNames });
+});
+
 store.subscribe((event) => {
   if (event === "auth" && store.userId) {
     syncIncomingTradeBadge();

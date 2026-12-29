@@ -1,5 +1,6 @@
-import { USERS, RARITY_ORDER, repo } from "../repo.js";
+import { USERS, RARITY_ORDER, repo, getUserColor } from "../repo.js";
 import { store } from "../store.js";
+import { createUserSelect } from "../ui/userSelect.js";
 
 const SORT_OPTIONS = [
   { id: "rarity", label: "Rarity" },
@@ -55,6 +56,11 @@ function renderItemCardHTML(item, extraClass = "") {
   `;
 }
 
+function identityHTML(userId, label) {
+  const color = getUserColor(userId);
+  return `<span class="userIdentity" data-user-id="${escapeHtml(userId || "")}" style="--user-color:${color}">${escapeHtml(label)}</span>`;
+}
+
 function escapeHtml(str) {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -68,6 +74,7 @@ export function mountInventory(root, modalHost) {
   let selectedId = null;
   let activeOfferIndex = 0;
   let modalEscHandler = null;
+  let activeSelectDestroy = null;
 
   root.innerHTML = `
     <section class="invView">
@@ -82,7 +89,7 @@ export function mountInventory(root, modalHost) {
           ).join("")}
         </div>
         <button class="invTradeReqBtn" id="tradeReqBtn" type="button" hidden>
-          Trade Request <span class="invTradeReqBtn__badge" id="tradeReqCount">!</span>
+          Trade Request <span class="invTradeReqBtn__badge" id="tradeReqCount">0</span>
         </button>
       </div>
 
@@ -100,8 +107,13 @@ export function mountInventory(root, modalHost) {
   const selectedNameEl = root.querySelector("#invSelectedName");
   const actionsEl = root.querySelector("#invActions");
   const tradeReqBtn = root.querySelector("#tradeReqBtn");
+  const tradeReqCountEl = root.querySelector("#tradeReqCount");
 
   function closeModal() {
+    if (activeSelectDestroy) {
+      activeSelectDestroy();
+      activeSelectDestroy = null;
+    }
     if (!modalHost) return;
     modalHost.hidden = true;
     modalHost.innerHTML = "";
@@ -134,8 +146,10 @@ export function mountInventory(root, modalHost) {
 
   function syncTradeRequestButton() {
     const incoming = repo.getIncomingTrades(store.userId);
-    tradeReqBtn.hidden = incoming.length === 0;
-    store.setUnread("inventory", incoming.length > 0);
+    const count = incoming.length;
+    tradeReqBtn.hidden = count === 0;
+    if (tradeReqCountEl) tradeReqCountEl.textContent = String(count);
+    store.setUnread("inventory", count > 0);
   }
 
   function openConsumeModal(item) {
@@ -164,28 +178,41 @@ export function mountInventory(root, modalHost) {
   }
 
   function openGiftModal(item) {
-    const targets = Object.entries(USERS).filter(([id]) => id !== store.userId);
+    const targets = Object.entries(USERS)
+      .filter(([id]) => id !== store.userId)
+      .map(([id, cfg]) => ({
+        id,
+        label: cfg.defaults?.name || id,
+        color: cfg.color || getUserColor(id),
+      }));
+
     openModal(
       `
         <h2 class="modal__title">Gift Item</h2>
         <p class="modal__copy">Who should receive <strong>${escapeHtml(item.name)}</strong>?</p>
-        <select id="giftTarget" class="chatSelect invGiftSelect">
-          ${targets
-            .map(
-              ([id, cfg]) =>
-                `<option value="${id}">${escapeHtml(cfg.defaults?.name || id)}</option>`,
-            )
-            .join("")}
-        </select>
+        <div id="giftTargetSlot"></div>
         <div class="modal__actions">
           <button class="modal__cancel" id="mCancel" type="button">Cancel</button>
           <button class="modal__confirm" id="mConfirm" type="button">Send Offer</button>
         </div>
       `,
       (cleanup) => {
+        const giftSelect = createUserSelect({
+          id: "giftTarget",
+          className: "invGiftSelect",
+          ariaLabel: "Gift recipient",
+          options: targets,
+          value: targets[0]?.id || "",
+        });
+        activeSelectDestroy = giftSelect.destroy;
+        modalHost
+          .querySelector("#giftTargetSlot")
+          .replaceChildren(giftSelect.element);
+
         modalHost.querySelector("#mCancel").addEventListener("click", cleanup);
         modalHost.querySelector("#mConfirm").addEventListener("click", () => {
-          const toUserId = modalHost.querySelector("#giftTarget").value;
+          const toUserId = giftSelect.getValue();
+          if (!toUserId) return;
           repo.createTradeOffer({
             fromUserId: store.userId,
             toUserId,
@@ -210,7 +237,7 @@ export function mountInventory(root, modalHost) {
     openModal(
       `
         <h2 class="modal__title">Trade Request</h2>
-        <p class="modal__copy"><strong>${escapeHtml(offer.fromName)}</strong> is offering you:</p>
+        <p class="modal__copy">${identityHTML(offer.fromUserId, offer.fromName)} is offering you:</p>
         ${renderItemCardHTML(offer.item, "invCard--modal")}
         <div class="modal__actions">
           <button class="modal__cancel" id="mRefuse" type="button">Refuse</button>
@@ -252,7 +279,7 @@ export function mountInventory(root, modalHost) {
 
     if (pendingOffer) {
       actionsEl.innerHTML = `
-        <span class="invPendingTag">Pending → ${escapeHtml(pendingOffer.toName)}</span>
+        <span class="invPendingTag">Pending → ${identityHTML(pendingOffer.toUserId, pendingOffer.toName)}</span>
         <button class="invActionBtn invActionBtn--cancel" id="cancelTradeBtn" type="button">Cancel Trade</button>
       `;
       actionsEl

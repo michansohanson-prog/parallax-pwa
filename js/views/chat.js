@@ -1,5 +1,6 @@
-import { USERS, repo } from "../repo.js";
+import { USERS, repo, getUserColor } from "../repo.js";
 import { store, isChatChannelUnread } from "../store.js";
+import { createUserSelect } from "../ui/userSelect.js";
 
 const CHANNELS = [
   { id: "party", label: "Party" },
@@ -12,6 +13,7 @@ function getRecipientOptions(currentUserId) {
     .map(([id, cfg]) => ({
       id,
       label: cfg.defaults?.name || id,
+      color: cfg.color || getUserColor(id),
     }));
 }
 
@@ -22,6 +24,46 @@ function messageTimeMs(msg) {
   }
   const match = /^(\d+)-/.exec(msg.id || "");
   return match ? Number(match[1]) : 0;
+}
+
+function getLocalDayKey(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function formatDayHeader(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const now = new Date();
+  const todayKey = getLocalDayKey(now.getTime());
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const yesterdayKey = getLocalDayKey(yesterday.getTime());
+  const msgKey = getLocalDayKey(ms);
+
+  if (msgKey === todayKey) return "Today";
+  if (msgKey === yesterdayKey) return "Yesterday";
+
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString([], {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
+function createIdentitySpan(userId, label) {
+  const span = document.createElement("span");
+  span.className = "userIdentity";
+  span.dataset.userId = userId || "";
+  span.style.setProperty("--user-color", getUserColor(userId));
+  span.textContent = label;
+  return span;
 }
 
 export function mountChat(root) {
@@ -46,10 +88,8 @@ export function mountChat(root) {
       </div>
 
       <div class="chatWhisperBar" id="whisperBar" hidden>
-        <label class="chatWhisperBar__label" for="whisperTarget">Whisper to</label>
-        <select id="whisperTarget" class="chatSelect">
-          ${recipients.map((r) => `<option value="${r.id}">${r.label}</option>`).join("")}
-        </select>
+        <span class="chatWhisperBar__label" id="whisperLabel">Whisper to</span>
+        <div id="whisperTargetSlot" class="chatWhisperBar__slot"></div>
       </div>
 
       <div class="chatFeed" id="chatFeed" aria-live="polite"></div>
@@ -63,13 +103,22 @@ export function mountChat(root) {
 
   const feed = root.querySelector("#chatFeed");
   const whisperBar = root.querySelector("#whisperBar");
-  const whisperTarget = root.querySelector("#whisperTarget");
+  const whisperSlot = root.querySelector("#whisperTargetSlot");
   const input = root.querySelector("#chatInput");
   const tabs = Array.from(root.querySelectorAll(".chatTab"));
 
-  if (whisperTarget && selectedRecipient) {
-    whisperTarget.value = selectedRecipient;
-  }
+  const whisperSelect = createUserSelect({
+    id: "whisperTarget",
+    className: "chatSelect--compact",
+    ariaLabel: "Whisper to",
+    options: recipients,
+    value: selectedRecipient,
+    onChange: (nextId) => {
+      selectedRecipient = nextId;
+      syncComposerState();
+    },
+  });
+  whisperSlot.replaceChildren(whisperSelect.element);
 
   function latestMsForChannel(channel) {
     const msgs = repo.loadMessages(channel, store.userId);
@@ -128,8 +177,25 @@ export function mountChat(root) {
     }
 
     const frag = document.createDocumentFragment();
+    let lastDayKey = "";
+
     msgs.forEach((m) => {
+      const ms = messageTimeMs(m);
+      const dayKey = getLocalDayKey(ms);
+
+      if (dayKey && dayKey !== lastDayKey) {
+        const divider = document.createElement("div");
+        divider.className = "chatDateDivider";
+        const label = document.createElement("span");
+        label.className = "chatDateDivider__label";
+        label.textContent = formatDayHeader(ms);
+        divider.appendChild(label);
+        frag.appendChild(divider);
+        lastDayKey = dayKey;
+      }
+
       const isNew = isMessageNew(m);
+      const senderColor = getUserColor(m.userId);
       const card = document.createElement("article");
       card.className = [
         "chatMsg",
@@ -139,16 +205,27 @@ export function mountChat(root) {
       ]
         .filter(Boolean)
         .join(" ");
+      card.style.setProperty("--user-color", senderColor);
 
       const meta = document.createElement("div");
       meta.className = "chatMsg__meta";
 
       const author = document.createElement("span");
       author.className = "chatMsg__author";
-      author.textContent =
-        activeChannel === "whispers"
-          ? `${m.author} → ${m.toName || m.toUserId || "Unknown"}`
-          : m.author;
+      author.style.setProperty("--user-color", senderColor);
+
+      if (activeChannel === "whispers") {
+        author.append(createIdentitySpan(m.userId, m.author));
+        const arrow = document.createElement("span");
+        arrow.className = "chatMsg__arrow";
+        arrow.textContent = " → ";
+        author.append(
+          arrow,
+          createIdentitySpan(m.toUserId, m.toName || m.toUserId || "Unknown"),
+        );
+      } else {
+        author.append(createIdentitySpan(m.userId, m.author));
+      }
 
       const rightMeta = document.createElement("span");
       rightMeta.className = "chatMsg__metaRight";
@@ -182,24 +259,17 @@ export function mountChat(root) {
 
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
-      // Mark the channel being left as seen
       markChannelSeenNow(activeChannel);
 
       activeChannel = tab.dataset.channel;
       viewedChannels.add(activeChannel);
       store.setChatActiveChannel(activeChannel);
-      // Entering this tab clears its tab badge (and nav badge if nothing else unread)
       store.clearChatChannelUnread(activeChannel);
 
       syncTabBadges();
       syncComposerState();
       renderFeed();
     });
-  });
-
-  whisperTarget?.addEventListener("change", () => {
-    selectedRecipient = whisperTarget.value;
-    syncComposerState();
   });
 
   root.querySelector("#chatForm").addEventListener("submit", (e) => {
@@ -232,8 +302,6 @@ export function mountChat(root) {
     renderFeed();
   });
 
-  // Entering Chat clears the nav button badge, while keeping any other-channel tab badge
-  // until that tab is actually opened.
   store.setChatActiveChannel(activeChannel);
   store.clearChatChannelUnread(activeChannel);
 
@@ -251,7 +319,6 @@ export function mountChat(root) {
       document.visibilityState === "visible" &&
       incomingChannel === activeChannel
     ) {
-      // Same channel while viewing Chat: keep nav button & tab clean; message gets `!`
       store.clearChatChannelUnread(activeChannel);
     }
 
@@ -274,6 +341,7 @@ export function mountChat(root) {
     unsubscribeStore();
     unsubscribeChat();
     unsubscribeSeen();
+    whisperSelect.destroy();
     viewedChannels.forEach((ch) => markChannelSeenNow(ch));
     store.setChatActiveChannel(null);
   };
