@@ -2,11 +2,40 @@ import { USERS, repo } from "./repo.js";
 
 const listeners = new Set();
 
+function normalizeUnread(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const next = { ...raw };
+  if (typeof next.chat === "boolean") {
+    next.chat = next.chat ? { party: true, whispers: true } : {};
+  } else if (next.chat && typeof next.chat === "object") {
+    next.chat = { ...next.chat };
+  } else if (next.chat != null) {
+    next.chat = {};
+  }
+  return next;
+}
+
+export function isRouteUnread(unread, route) {
+  const entry = unread?.[route];
+  if (!entry) return false;
+  if (typeof entry === "object") return Object.values(entry).some(Boolean);
+  return Boolean(entry);
+}
+
+export function isChatChannelUnread(unread, channel) {
+  const entry = unread?.chat;
+  if (!entry) return false;
+  if (typeof entry === "object") return Boolean(entry[channel]);
+  return Boolean(entry);
+}
+
 export const store = {
   userId: null,
   role: "player",
   route: "home",
   player: null,
+  unread: {},
+  chatActiveChannel: null,
 
   subscribe(fn) {
     listeners.add(fn);
@@ -19,17 +48,23 @@ export const store = {
     this.userId = userId;
     this.role = USERS[userId].role;
     this.route = "home";
+    this.chatActiveChannel = null;
     this.player = repo.loadPlayerState(userId);
+    this.unread = normalizeUnread(repo.loadUnread(userId));
     repo.setSession(userId);
     this.emit("auth", { userId, role: this.role });
+    this.emit("unread", this.unread);
   },
   logout() {
     this.userId = null;
     this.role = "player";
     this.route = "home";
+    this.chatActiveChannel = null;
     this.player = null;
+    this.unread = {};
     repo.setSession(null);
     this.emit("auth", null);
+    this.emit("unread", this.unread);
   },
   updatePlayer(patch) {
     this.player = { ...this.player, ...patch };
@@ -38,6 +73,56 @@ export const store = {
   },
   setRoute(route) {
     this.route = route;
+    if (route !== "chat") this.chatActiveChannel = null;
+    if (route !== "chat" && this.unread[route]) {
+      this.clearUnread(route);
+    }
     this.emit("route", route);
+  },
+  setChatActiveChannel(channel) {
+    this.chatActiveChannel = channel;
+    this.emit("chatChannel", channel);
+  },
+  setUnread(route, value = true) {
+    if (!this.userId) return;
+    const current = normalizeUnread(this.unread);
+    if (Boolean(current[route]) === Boolean(value)) return;
+    current[route] = Boolean(value);
+    this.unread = current;
+    repo.saveUnread(this.userId, this.unread);
+    this.emit("unread", this.unread);
+  },
+  setChatChannelUnread(channel, value = true) {
+    if (!this.userId || (channel !== "party" && channel !== "whispers")) return;
+    const current = normalizeUnread(this.unread);
+    const chatMap = { ...(current.chat || {}) };
+    if (Boolean(chatMap[channel]) === Boolean(value)) return;
+    if (value) chatMap[channel] = true;
+    else delete chatMap[channel];
+    current.chat = chatMap;
+    this.unread = current;
+    repo.saveUnread(this.userId, this.unread);
+    this.emit("unread", this.unread);
+  },
+  clearUnread(route) {
+    if (!this.userId || !this.unread[route]) return;
+    const next = normalizeUnread(this.unread);
+    delete next[route];
+    this.unread = next;
+    repo.saveUnread(this.userId, this.unread);
+    this.emit("unread", this.unread);
+  },
+  clearChatChannelUnread(channel) {
+    this.setChatChannelUnread(channel, false);
+  },
+  syncUnreadFromStorage(userId, nextUnread) {
+    if (!this.userId || userId !== this.userId) return;
+    this.unread = normalizeUnread(nextUnread);
+    this.emit("unread", this.unread);
+  },
+  hasAnyUnread() {
+    return Object.keys(this.unread || {}).some((route) =>
+      isRouteUnread(this.unread, route),
+    );
   },
 };

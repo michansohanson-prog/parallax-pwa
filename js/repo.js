@@ -1,8 +1,12 @@
 // Persistence seam: localStorage now, Supabase Postgres + Realtime later.
 const SESSION_KEY = "parallax.session.v1";
 const STATE_PREFIX = "parallax.state.v1:";
+const UNREAD_PREFIX = "parallax.unread.v1:";
+const CHAT_SEEN_PREFIX = "parallax.chat_seen.v1:";
 const CHAT_KEY = "parallax.chat.v1";
 const CHAT_CHANNEL_NAME = "parallax.chat.v1";
+const UNREAD_CHANNEL_NAME = "parallax.unread.v1";
+const CHAT_SEEN_CHANNEL_NAME = "parallax.chat_seen.v1";
 
 export const USERS = {
   player1: {
@@ -49,9 +53,19 @@ export const USERS = {
   },
 };
 
-const broadcast =
+const chatBroadcast =
   typeof BroadcastChannel !== "undefined"
     ? new BroadcastChannel(CHAT_CHANNEL_NAME)
+    : null;
+
+const unreadBroadcast =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(UNREAD_CHANNEL_NAME)
+    : null;
+
+const chatSeenBroadcast =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(CHAT_SEEN_CHANNEL_NAME)
     : null;
 
 function readAllChat() {
@@ -102,6 +116,104 @@ export const repo = {
       console.warn("State save failed:", e);
     }
   },
+  loadUnread(userId) {
+    try {
+      const raw = JSON.parse(
+        localStorage.getItem(UNREAD_PREFIX + userId) || "{}",
+      );
+      return raw && typeof raw === "object" ? raw : {};
+    } catch {
+      return {};
+    }
+  },
+  saveUnread(userId, unreadMap) {
+    try {
+      localStorage.setItem(UNREAD_PREFIX + userId, JSON.stringify(unreadMap));
+    } catch (e) {
+      console.warn("Unread save failed:", e);
+    }
+    unreadBroadcast?.postMessage({
+      type: "unread:update",
+      userId,
+      unread: unreadMap,
+    });
+  },
+  subscribeUnread(onUpdate) {
+    const onStorage = (e) => {
+      if (e.key && e.key.startsWith(UNREAD_PREFIX)) {
+        const userId = e.key.slice(UNREAD_PREFIX.length);
+        let unread = {};
+        try {
+          unread = e.newValue ? JSON.parse(e.newValue) : {};
+        } catch {
+          unread = {};
+        }
+        onUpdate({ source: "storage", type: "unread:update", userId, unread });
+      }
+    };
+    const onBroadcast = (e) => {
+      if (e.data?.type === "unread:update") {
+        onUpdate({ source: "broadcast", ...e.data });
+      }
+    };
+
+    window.addEventListener("storage", onStorage);
+    unreadBroadcast?.addEventListener("message", onBroadcast);
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      unreadBroadcast?.removeEventListener("message", onBroadcast);
+    };
+  },
+  loadChatSeen(userId) {
+    try {
+      const raw = JSON.parse(
+        localStorage.getItem(CHAT_SEEN_PREFIX + userId) || "{}",
+      );
+      return raw && typeof raw === "object" ? raw : {};
+    } catch {
+      return {};
+    }
+  },
+  saveChatSeen(userId, seenMap) {
+    try {
+      localStorage.setItem(CHAT_SEEN_PREFIX + userId, JSON.stringify(seenMap));
+    } catch (e) {
+      console.warn("Chat seen save failed:", e);
+    }
+    chatSeenBroadcast?.postMessage({
+      type: "chat_seen:update",
+      userId,
+      seen: seenMap,
+    });
+  },
+  subscribeChatSeen(onUpdate) {
+    const onStorage = (e) => {
+      if (e.key && e.key.startsWith(CHAT_SEEN_PREFIX)) {
+        const userId = e.key.slice(CHAT_SEEN_PREFIX.length);
+        let seen = {};
+        try {
+          seen = e.newValue ? JSON.parse(e.newValue) : {};
+        } catch {
+          seen = {};
+        }
+        onUpdate({ source: "storage", type: "chat_seen:update", userId, seen });
+      }
+    };
+    const onBroadcast = (e) => {
+      if (e.data?.type === "chat_seen:update") {
+        onUpdate({ source: "broadcast", ...e.data });
+      }
+    };
+
+    window.addEventListener("storage", onStorage);
+    chatSeenBroadcast?.addEventListener("message", onBroadcast);
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      chatSeenBroadcast?.removeEventListener("message", onBroadcast);
+    };
+  },
   loadMessages(channel, currentUserId) {
     const all = readAllChat();
     if (channel === "party") return all.party;
@@ -130,6 +242,7 @@ export const repo = {
           : null,
       text: msg.text,
       time: msg.time,
+      createdAt: msg.createdAt || new Date().toISOString(),
     };
 
     all[channel] = [...all[channel], record].slice(-200);
@@ -140,23 +253,25 @@ export const repo = {
     }
 
     // Swap this broadcast for Supabase Realtime INSERT/Broadcast later
-    broadcast?.postMessage({ type: "chat:update", channel, record });
+    chatBroadcast?.postMessage({ type: "chat:update", channel, record });
     return all[channel];
   },
   subscribeChat(onUpdate) {
     const onStorage = (e) => {
-      if (e.key === CHAT_KEY) onUpdate({ source: "storage" });
+      if (e.key === CHAT_KEY)
+        onUpdate({ source: "storage", type: "chat:update" });
     };
     const onBroadcast = (e) => {
-      if (e.data?.type === "chat:update") onUpdate(e.data);
+      if (e.data?.type === "chat:update")
+        onUpdate({ source: "broadcast", ...e.data });
     };
 
     window.addEventListener("storage", onStorage);
-    broadcast?.addEventListener("message", onBroadcast);
+    chatBroadcast?.addEventListener("message", onBroadcast);
 
     return () => {
       window.removeEventListener("storage", onStorage);
-      broadcast?.removeEventListener("message", onBroadcast);
+      chatBroadcast?.removeEventListener("message", onBroadcast);
     };
   },
 };
