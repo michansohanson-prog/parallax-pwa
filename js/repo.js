@@ -10,6 +10,7 @@ const NPCS_KEY = "parallax.npcs.v1";
 const MAPS_KEY = "parallax.maps.v1";
 const INVENTORY_KEY = "parallax.inventory.v1";
 const TRADES_KEY = "parallax.trades.v1";
+const GAMES_KEY = "parallax.games.v1";
 
 const BUS_CHANNEL_NAME = "parallax.bus.v1";
 
@@ -1376,5 +1377,32 @@ export const repo = {
   },
   subscribeTrades(onUpdate) {
     return subscribeBus("trades", TRADES_KEY, onUpdate);
+  },
+
+  // ===== Games (Supabase-ready seam) =====
+  loadGameScores(userId) {
+    if (!userId) return {};
+    try {
+      const all = JSON.parse(localStorage.getItem(GAMES_KEY) || "{}");
+      return all && typeof all[userId] === "object" ? all[userId] : {};
+    } catch {
+      return {};
+    }
+  },
+  saveGameHighScore(userId, gameId, score) {
+    if (!userId || !gameId) return;
+    try {
+      const all = JSON.parse(localStorage.getItem(GAMES_KEY) || "{}");
+      const userScores =
+        all[userId] && typeof all[userId] === "object" ? all[userId] : {};
+      const next = Math.max(
+        Number(userScores[gameId] || 0),
+        Number(score || 0),
+      );
+      all[userId] = { ...userScores, [gameId]: next };
+      localStorage.setItem(GAMES_KEY, JSON.stringify(all));
+    } catch (e) {
+      console.warn("Game score save failed:", e);
+    }
   },
 };
