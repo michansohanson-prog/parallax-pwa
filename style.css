@@ -50,6 +50,14 @@ body {
   display: none !important;
 }
 
+/* Focus visibility for keyboard/accessibility navigation */
+.navCard:focus-visible,
+.invCard:focus-visible,
+.mapPin:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 /* ===== Reusable Identity Color System ===== */
 .userIdentity {
   color: var(--user-color, var(--cyan));

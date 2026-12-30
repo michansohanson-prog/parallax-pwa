@@ -110,6 +110,7 @@ export function mountInventory(root, modalHost) {
   const tradeReqCountEl = root.querySelector("#tradeReqCount");
 
   function closeModal() {
+    activeOfferIndex = 0;
     if (activeSelectDestroy) {
       activeSelectDestroy();
       activeSelectDestroy = null;

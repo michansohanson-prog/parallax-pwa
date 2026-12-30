@@ -60,6 +60,17 @@ repo.subscribeUnread((payload) => {
 
 repo.subscribeChat((payload) => {
   if (!store.userId) return;
+  const pageVisible = document.visibilityState === "visible";
+  const onChatPage = store.route === "chat" && pageVisible;
+
+  if (payload?.source === "storage") {
+    if (!onChatPage) {
+      store.setChatChannelUnread("party", true);
+      store.setChatChannelUnread("whispers", true);
+    }
+    return;
+  }
+
   const record = payload?.record;
   if (!record || record.userId === store.userId) return;
 
@@ -72,10 +83,7 @@ repo.subscribeChat((payload) => {
     if (!isRecipient) return;
   }
 
-  const pageVisible = document.visibilityState === "visible";
-  const onChatPage = store.route === "chat" && pageVisible;
   const onSameChannel = onChatPage && store.chatActiveChannel === channel;
-
   if (!onChatPage || !onSameChannel) {
     store.setChatChannelUnread(channel, true);
   }

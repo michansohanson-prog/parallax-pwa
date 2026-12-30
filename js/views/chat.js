@@ -167,6 +167,7 @@ export function mountChat(root) {
   }
 
   function markChannelSeenNow(channel, updateBaseline = false) {
+    if (!store.userId) return;
     const maxMs = latestMsForChannel(channel);
     const current = repo.loadChatSeen(store.userId);
     if (maxMs > (current[channel] || 0)) {

@@ -337,7 +337,13 @@ function subscribeBus(topic, storageKeyOrPrefix, onUpdate) {
         onUpdate({ source: "storage", topic, userId, data: parsed });
       }
     } else if (e.key === storageKeyOrPrefix) {
-      onUpdate({ source: "storage", topic });
+      let parsed = null;
+      try {
+        parsed = e.newValue ? JSON.parse(e.newValue) : null;
+      } catch {
+        parsed = null;
+      }
+      onUpdate({ source: "storage", topic, storageData: parsed });
     }
   };
   const onMessage = (e) => {
@@ -531,6 +537,7 @@ function normalizeInventoryItem(item, index = 0) {
 }
 
 function syncUserUnreadInventoryFlag(userId) {
+  if (!userId) return;
   const incomingCount = readAllTrades().filter(
     (t) => t.toUserId === userId && t.status === "pending",
   ).length;
@@ -907,6 +914,7 @@ export const repo = {
     }
   },
   saveUnread(userId, unreadMap) {
+    if (!userId) return;
     try {
       localStorage.setItem(UNREAD_PREFIX + userId, JSON.stringify(unreadMap));
     } catch (e) {
@@ -934,6 +942,7 @@ export const repo = {
     });
   },
   loadChatSeen(userId) {
+    if (!userId) return {};
     try {
       const raw = JSON.parse(
         localStorage.getItem(CHAT_SEEN_PREFIX + userId) || "{}",
@@ -944,6 +953,7 @@ export const repo = {
     }
   },
   saveChatSeen(userId, seenMap) {
+    if (!userId) return;
     try {
       localStorage.setItem(CHAT_SEEN_PREFIX + userId, JSON.stringify(seenMap));
     } catch (e) {
@@ -1016,6 +1026,7 @@ export const repo = {
         type: "chat:update",
         channel: ev.channel,
         record: ev.record,
+        storageData: ev.storageData,
       });
     });
   },
@@ -1037,13 +1048,14 @@ export const repo = {
       );
   },
   getUnreadMailCount(userId) {
+    if (!userId) return 0;
     const inbox = this.loadMail("inbox", userId);
     return inbox.filter(
       (m) => !Array.isArray(m.readBy) || !m.readBy.includes(userId),
     ).length;
   },
   getAdminManagedPersonaIds(adminUserId = "admin") {
-    const ids = [adminUserId];
+    const ids = adminUserId ? [adminUserId] : [];
     readAllNpcs().forEach((n) => {
       if (n?.id && !ids.includes(n.id)) ids.push(n.id);
     });
@@ -1053,6 +1065,7 @@ export const repo = {
     return this.getUnreadMailCount(userId);
   },
   getAggregateUnreadMailCount(userId) {
+    if (!userId) return 0;
     if (USERS[userId]?.role !== "admin") {
       return this.getUnreadMailCount(userId);
     }
@@ -1063,6 +1076,7 @@ export const repo = {
     );
   },
   markMailRead(mailId, userId) {
+    if (!userId) return;
     const all = readAllMail();
     let changed = false;
     const next = all.map((m) => {
@@ -1166,10 +1180,12 @@ export const repo = {
         type: "mail:update",
         action: ev.action,
         record: ev.record,
+        storageData: ev.storageData,
       });
     });
   },
   loadMailSeen(userId) {
+    if (!userId) return {};
     try {
       const raw = JSON.parse(
         localStorage.getItem(MAIL_SEEN_PREFIX + userId) || "{}",
@@ -1180,6 +1196,7 @@ export const repo = {
     }
   },
   saveMailSeen(userId, seenMap) {
+    if (!userId) return;
     try {
       localStorage.setItem(MAIL_SEEN_PREFIX + userId, JSON.stringify(seenMap));
     } catch (e) {
@@ -1204,6 +1221,7 @@ export const repo = {
     return cloneItems(seeded);
   },
   saveInventory(userId, items) {
+    if (!userId) return;
     const all = readAllInventories();
     all[userId] = items.map((it, idx) => normalizeInventoryItem(it, idx));
     writeAllInventories(all);
@@ -1258,6 +1276,7 @@ export const repo = {
     return readAllTrades();
   },
   getIncomingTrades(userId) {
+    if (!userId) return [];
     return readAllTrades().filter(
       (t) => t.toUserId === userId && t.status === "pending",
     );
@@ -1283,7 +1302,13 @@ export const repo = {
       fromName: getContactName(fromUserId),
       toUserId,
       toName: getContactName(toUserId),
-      item: { ...item },
+      item: {
+        id: item.id,
+        name: item.name,
+        rarity: item.rarity || "common",
+        type: item.type || "gear",
+        description: item.description || "",
+      },
       status: "pending",
       createdAt: new Date().toISOString(),
     };

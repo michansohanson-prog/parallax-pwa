@@ -203,8 +203,10 @@ export function mountMaps(root, modalHost) {
       return false;
     });
 
-    if (!target) return;
-    repo.deleteMapStroke?.(activeMapId, target.id, scope, store.userId);
+    if (!target) return false;
+    return Boolean(
+      repo.deleteMapStroke?.(activeMapId, target.id, scope, store.userId),
+    );
   }
 
   function renderStage() {
@@ -597,8 +599,9 @@ export function mountMaps(root, modalHost) {
 
       if (mode === "draw") {
         if (drawTool === "eraser") {
-          eraseStrokeAt({ x: pt.x / STAGE_W, y: pt.y / STAGE_H });
-          renderOverlays();
+          if (eraseStrokeAt({ x: pt.x / STAGE_W, y: pt.y / STAGE_H })) {
+            renderOverlays();
+          }
           return;
         }
         activeStroke = {
@@ -649,8 +652,9 @@ export function mountMaps(root, modalHost) {
         pointers.size === 1 &&
         !isPanning
       ) {
-        eraseStrokeAt({ x: pt.x / STAGE_W, y: pt.y / STAGE_H });
-        renderOverlays();
+        if (eraseStrokeAt({ x: pt.x / STAGE_W, y: pt.y / STAGE_H })) {
+          renderOverlays();
+        }
         return;
       }
 

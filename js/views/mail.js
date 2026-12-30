@@ -57,10 +57,12 @@ export function mountMail(root, modalHost) {
   }
 
   function getActivePersonaId() {
+    if (!store.userId) return null;
     return isAdmin ? store.mailPersonaId || store.userId : store.userId;
   }
 
   function getPersonaOptions() {
+    if (!store.userId) return [];
     const npcs = repo.loadNpcs();
     return [
       {
@@ -79,6 +81,7 @@ export function mountMail(root, modalHost) {
   }
 
   function ensureValidPersona() {
+    if (!store.userId) return;
     if (!isAdmin) {
       store.setMailPersona(store.userId);
       return;
@@ -251,6 +254,7 @@ export function mountMail(root, modalHost) {
   }
 
   function syncFolderBadges() {
+    if (!store.userId) return;
     ensureValidPersona();
     const personaId = getActivePersonaId();
     const personaUnreadCount = repo.getUnreadMailCount(personaId);
