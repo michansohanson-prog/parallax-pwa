@@ -7,6 +7,7 @@ const MAIL_SEEN_PREFIX = "parallax.mail_seen.v1:";
 const CHAT_KEY = "parallax.chat.v1";
 const MAIL_KEY = "parallax.mail.v1";
 const NPCS_KEY = "parallax.npcs.v1";
+const MAPS_KEY = "parallax.maps.v1";
 const INVENTORY_KEY = "parallax.inventory.v1";
 const TRADES_KEY = "parallax.trades.v1";
 
@@ -19,6 +20,79 @@ export const RARITY_ORDER = {
   epic: 4,
   legendary: 5,
 };
+
+function makePlaceholderMapDataUri(label, scale, accent, bg) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+    <defs>
+      <pattern id="g" width="60" height="60" patternUnits="userSpaceOnUse">
+        <path d="M 60 0 L 0 0 0 60" fill="none" stroke="${accent}" stroke-opacity="0.18" stroke-width="1"/>
+      </pattern>
+    </defs>
+    <rect width="1200" height="800" fill="${bg}"/>
+    <rect width="1200" height="800" fill="url(#g)"/>
+    <circle cx="340" cy="360" r="190" fill="none" stroke="${accent}" stroke-opacity="0.35" stroke-width="2"/>
+    <circle cx="810" cy="460" r="130" fill="none" stroke="#ff3ea5" stroke-opacity="0.28" stroke-width="2"/>
+    <path d="M120 640 Q420 260 690 430 T1110 210" fill="none" stroke="${accent}" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="10 8"/>
+    <text x="48" y="72" fill="#ece8ff" font-family="sans-serif" font-size="36" font-weight="700" letter-spacing="4">${label}</text>
+    <text x="48" y="112" fill="${accent}" font-family="sans-serif" font-size="18" letter-spacing="3">SCALE: ${scale.toUpperCase()} • PLACEHOLDER ASSET</text>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export const MAPS_CATALOG = [
+  {
+    id: "map-world",
+    title: "Aetheris Reach",
+    scale: "World",
+    summary: "Continents, sea lanes, and relay spires.",
+    imageUrl: makePlaceholderMapDataUri(
+      "AETHERIS REACH",
+      "World",
+      "#00e8ff",
+      "#0c0824",
+    ),
+  },
+  {
+    id: "map-region",
+    title: "Shattered Coast",
+    scale: "Region",
+    summary: "Fjords, lighthouse chains, and smuggler coves.",
+    imageUrl: makePlaceholderMapDataUri(
+      "SHATTERED COAST",
+      "Region",
+      "#38bdf8",
+      "#0a1329",
+    ),
+  },
+  {
+    id: "map-district",
+    title: "Spire & Pier 04",
+    scale: "District",
+    summary: "Transit rails, bazaar arcs, and dockside wards.",
+    imageUrl: makePlaceholderMapDataUri(
+      "SPIRE & PIER 04",
+      "District",
+      "#c084fc",
+      "#170a2e",
+    ),
+  },
+  {
+    id: "map-interior",
+    title: "Brass Vault — Sublevel 2",
+    scale: "Interior",
+    summary: "Security bulkheads, archive stacks, and sanctum.",
+    imageUrl: makePlaceholderMapDataUri(
+      "BRASS VAULT • L2",
+      "Interior",
+      "#ffcf40",
+      "#1d1208",
+    ),
+  },
+];
+
+const FOW_COLS = 32;
+const FOW_ROWS = 24;
+export const FOW_GRID = { cols: FOW_COLS, rows: FOW_ROWS };
 
 const FALLBACK_USER_COLORS = [
   "#00e8ff",
@@ -271,6 +345,58 @@ function subscribeBus(topic, storageKeyOrPrefix, onUpdate) {
   };
 }
 
+function createDefaultMapEntry() {
+  return {
+    revealed: Array.from({ length: FOW_ROWS }, () =>
+      Array.from({ length: FOW_COLS }, () => false),
+    ),
+    pins: [],
+    globalStrokes: [],
+    personalStrokesByUser: {},
+  };
+}
+
+function readAllMapsState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MAPS_KEY) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAllMapsState(all, mapId) {
+  try {
+    localStorage.setItem(MAPS_KEY, JSON.stringify(all));
+  } catch (e) {
+    console.warn("Maps save failed:", e);
+  }
+  publishBus("maps", { mapId });
+}
+
+function ensureMapEntry(all, mapId) {
+  const base = createDefaultMapEntry();
+  const cur = all[mapId] || {};
+  const revealed = Array.isArray(cur.revealed)
+    ? Array.from({ length: FOW_ROWS }, (_, r) =>
+        Array.from({ length: FOW_COLS }, (_, c) =>
+          Boolean(cur.revealed[r]?.[c]),
+        ),
+      )
+    : base.revealed;
+  const entry = {
+    revealed,
+    pins: Array.isArray(cur.pins) ? cur.pins : [],
+    globalStrokes: Array.isArray(cur.globalStrokes) ? cur.globalStrokes : [],
+    personalStrokesByUser:
+      cur.personalStrokesByUser && typeof cur.personalStrokesByUser === "object"
+        ? cur.personalStrokesByUser
+        : {},
+  };
+  all[mapId] = entry;
+  return entry;
+}
+
 function readAllNpcs() {
   try {
     const raw = localStorage.getItem(NPCS_KEY);
@@ -470,6 +596,184 @@ export const repo = {
     } catch (e) {
       console.warn("Session save failed:", e);
     }
+  },
+
+  // ===== Maps, FoW, Pins & Drawings =====
+  loadMapState(mapId, userId) {
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const isAdmin = USERS[userId]?.role === "admin";
+    const visiblePins = entry.pins.filter(
+      (p) => p.scope === "global" || isAdmin || p.ownerId === userId,
+    );
+    const personalStrokes = Array.isArray(entry.personalStrokesByUser[userId])
+      ? entry.personalStrokesByUser[userId]
+      : [];
+    return {
+      revealed: entry.revealed,
+      pins: visiblePins,
+      globalStrokes: entry.globalStrokes,
+      personalStrokes,
+    };
+  },
+  saveMapPin(mapId, pin, actorUserId) {
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const isAdmin = USERS[actorUserId]?.role === "admin";
+    const existingIdx = entry.pins.findIndex((p) => p.id === pin.id);
+    if (existingIdx >= 0) {
+      const existing = entry.pins[existingIdx];
+      if (!isAdmin && existing.ownerId !== actorUserId) return null;
+      const nextScope =
+        existing.scope === "global" && !isAdmin
+          ? "global"
+          : pin.scope === "global"
+            ? "global"
+            : "personal";
+      entry.pins[existingIdx] = {
+        ...existing,
+        title: String(pin.title || "Pin").trim() || "Pin",
+        info: String(pin.info || "").trim(),
+        scope: nextScope,
+        updatedAt: new Date().toISOString(),
+      };
+      writeAllMapsState(all, mapId);
+      return entry.pins[existingIdx];
+    }
+    const created = {
+      id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x: Number(pin.x),
+      y: Number(pin.y),
+      title: String(pin.title || "Pin").trim() || "Pin",
+      info: String(pin.info || "").trim(),
+      scope: pin.scope === "global" ? "global" : "personal",
+      ownerId: actorUserId,
+      ownerName: getContactName(actorUserId),
+      createdAt: new Date().toISOString(),
+    };
+    entry.pins.push(created);
+    writeAllMapsState(all, mapId);
+    return created;
+  },
+  deleteMapPin(mapId, pinId, actorUserId) {
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const isAdmin = USERS[actorUserId]?.role === "admin";
+    const target = entry.pins.find((p) => p.id === pinId);
+    if (!target) return false;
+    if (!isAdmin && target.ownerId !== actorUserId) return false;
+    entry.pins = entry.pins.filter((p) => p.id !== pinId);
+    writeAllMapsState(all, mapId);
+    return true;
+  },
+  addMapStroke(mapId, stroke, scope, actorUserId) {
+    if (!Array.isArray(stroke.points) || stroke.points.length < 2) return null;
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const record = {
+      id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      color: stroke.color || getUserColor(actorUserId),
+      width: Number(stroke.width) || 3,
+      points: stroke.points,
+      ownerId: actorUserId,
+    };
+    if (scope === "global") {
+      entry.globalStrokes.push(record);
+    } else {
+      const list = Array.isArray(entry.personalStrokesByUser[actorUserId])
+        ? entry.personalStrokesByUser[actorUserId]
+        : [];
+      list.push(record);
+      entry.personalStrokesByUser[actorUserId] = list;
+    }
+    writeAllMapsState(all, mapId);
+    return record;
+  },
+  deleteMapStroke(mapId, strokeId, scope, actorUserId) {
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const isAdmin = USERS[actorUserId]?.role === "admin";
+    if (scope === "global") {
+      const before = entry.globalStrokes.length;
+      entry.globalStrokes = entry.globalStrokes.filter(
+        (s) => s.id !== strokeId || (!isAdmin && s.ownerId !== actorUserId),
+      );
+      if (entry.globalStrokes.length === before) return false;
+    } else {
+      const list = entry.personalStrokesByUser[actorUserId];
+      if (!Array.isArray(list)) return false;
+      const before = list.length;
+      entry.personalStrokesByUser[actorUserId] = list.filter(
+        (s) => s.id !== strokeId,
+      );
+      if (entry.personalStrokesByUser[actorUserId].length === before) {
+        return false;
+      }
+    }
+    writeAllMapsState(all, mapId);
+    return true;
+  },
+  undoMapStroke(mapId, scope, actorUserId) {
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const isAdmin = USERS[actorUserId]?.role === "admin";
+    if (scope === "global") {
+      if (!isAdmin) {
+        const idx = [...entry.globalStrokes]
+          .reverse()
+          .findIndex((s) => s.ownerId === actorUserId);
+        if (idx === -1) return false;
+        entry.globalStrokes.splice(entry.globalStrokes.length - 1 - idx, 1);
+      } else {
+        if (!entry.globalStrokes.length) return false;
+        entry.globalStrokes.pop();
+      }
+      writeAllMapsState(all, mapId);
+      return true;
+    }
+    const list = entry.personalStrokesByUser[actorUserId];
+    if (!Array.isArray(list) || !list.length) return false;
+    list.pop();
+    writeAllMapsState(all, mapId);
+    return true;
+  },
+  clearMapStrokes(mapId, scope, actorUserId) {
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    const isAdmin = USERS[actorUserId]?.role === "admin";
+    if (scope === "global") {
+      entry.globalStrokes = isAdmin
+        ? []
+        : entry.globalStrokes.filter((s) => s.ownerId !== actorUserId);
+    } else {
+      entry.personalStrokesByUser[actorUserId] = [];
+    }
+    writeAllMapsState(all, mapId);
+  },
+  setMapFowCells(mapId, cells, revealedValue, actorUserId) {
+    if (USERS[actorUserId]?.role !== "admin") return false;
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    cells.forEach(({ r, c }) => {
+      if (r >= 0 && r < FOW_ROWS && c >= 0 && c < FOW_COLS) {
+        entry.revealed[r][c] = Boolean(revealedValue);
+      }
+    });
+    writeAllMapsState(all, mapId);
+    return true;
+  },
+  resetMapFow(mapId, revealedValue, actorUserId) {
+    if (USERS[actorUserId]?.role !== "admin") return false;
+    const all = readAllMapsState();
+    const entry = ensureMapEntry(all, mapId);
+    entry.revealed = Array.from({ length: FOW_ROWS }, () =>
+      Array.from({ length: FOW_COLS }, () => Boolean(revealedValue)),
+    );
+    writeAllMapsState(all, mapId);
+    return true;
+  },
+  subscribeMaps(onUpdate) {
+    return subscribeBus("maps", MAPS_KEY, onUpdate);
   },
 
   // ===== Friends & NPCs =====

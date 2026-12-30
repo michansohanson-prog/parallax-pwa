@@ -7,6 +7,7 @@ import { mountChat } from "./views/chat.js";
 import { mountInventory } from "./views/inventory.js";
 import { mountMail } from "./views/mail.js";
 import { mountFriends } from "./views/friends.js";
+import { mountMaps } from "./views/maps.js";
 import { mountPlaceholder } from "./views/placeholder.js";
 
 const viewRoot = document.querySelector("#viewRoot");
@@ -23,6 +24,7 @@ const ROUTES = {
     mount: (r) => mountInventory(r, modalHost),
   },
   mail: { title: "MAIL", mount: (r) => mountMail(r, modalHost) },
+  maps: { title: "MAPS", mount: (r) => mountMaps(r, modalHost) },
   friends: { title: "FRIENDS", mount: (r) => mountFriends(r, modalHost) },
 };
 
