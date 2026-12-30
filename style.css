@@ -1700,18 +1700,23 @@ body {
   font-weight: 700;
   font-size: 38px;
   text-align: center;
-  color: #fff;
+  color: var(--text-dim);
+  text-shadow: 0 0 14px rgba(164, 155, 214, 0.25);
+}
+.goldModal__total--inc {
+  color: var(--active-green);
+  text-shadow: 0 0 16px rgba(34, 197, 94, 0.55);
+}
+.goldModal__total--dec {
+  color: var(--hp);
+  text-shadow: 0 0 16px rgba(255, 59, 92, 0.55);
 }
 .goldModal__sign {
-  color: var(--cyan);
-}
-.goldModal--dec .goldModal__sign {
-  color: var(--hp);
+  color: inherit;
 }
 .goldModal__num {
-  color: var(--text);
+  color: inherit;
 }
-
 @keyframes fadeInUp {
   from {
     opacity: 0;
