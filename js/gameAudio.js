@@ -1,5 +1,7 @@
 const AUDIO_SESSION_KEY = "parallax.game_audio_muted.v1";
 
+export const GAME_OVER_AUDIO_DURATION_MS = 1690;
+
 // Warm Lydian/Pentatonic pitches that stay pleasant at fast tempos
 const GLYPH_FREQS = [
   261.63, // C4
@@ -283,6 +285,80 @@ class GameAudioEngine {
     }
   }
 
+  brassWah({
+    startFreq,
+    endFreq,
+    duration,
+    delay,
+    peak = 0.16,
+    wahDepth = 950,
+  }) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.compressor) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+
+    const start = ctx.currentTime + Math.max(0, delay);
+    const stop = start + duration;
+
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(startFreq, start);
+    if (endFreq !== startFreq) {
+      osc.frequency.linearRampToValueAtTime(
+        startFreq * 0.985,
+        start + duration * 0.45,
+      );
+      osc.frequency.exponentialRampToValueAtTime(Math.max(45, endFreq), stop);
+    }
+
+    const sub = ctx.createOscillator();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(startFreq * 0.5, start);
+    if (endFreq !== startFreq) {
+      sub.frequency.exponentialRampToValueAtTime(
+        Math.max(32, endFreq * 0.5),
+        stop,
+      );
+    }
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = 3.6;
+    const baseCutoff = Math.max(240, startFreq * 1.35);
+    filter.frequency.setValueAtTime(baseCutoff, start);
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.min(2800, baseCutoff + wahDepth),
+      start + duration * 0.24,
+    );
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(150, baseCutoff * 0.55),
+      stop,
+    );
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(peak, start + 0.035);
+    env.gain.setValueAtTime(peak * 0.92, stop - 0.11);
+    env.gain.exponentialRampToValueAtTime(0.0001, stop);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.35, start);
+
+    osc.connect(filter);
+    sub.connect(subGain);
+    subGain.connect(filter);
+    filter.connect(env);
+    env.connect(this.compressor);
+
+    osc.start(start);
+    sub.start(start);
+    osc.stop(stop + 0.03);
+    sub.stop(stop + 0.03);
+  }
+
   playUiTap() {
     this.pluck({
       freq: 659.25,
@@ -397,19 +473,48 @@ class GameAudioEngine {
   }
 
   playGameOver() {
-    const notes = [392.0, 349.23, 293.66, 196.0];
-    notes.forEach((freq, i) => {
-      this.pluck({
-        freq,
-        ratio: 1.5,
-        fmDepth: 45,
-        duration: 0.45,
+    // Classic "wah-wah-wah-waaaah" trombone cadence (0.84 + 0.85 = 1.69s)
+    const steps = [
+      {
+        startFreq: 392.0,
+        endFreq: 382.0,
+        duration: 0.25,
+        delay: 0.0,
         peak: 0.15,
-        delay: i * 0.12,
-        clickPeak: 0,
+      },
+      {
+        startFreq: 369.99,
+        endFreq: 360.0,
+        duration: 0.25,
+        delay: 0.28,
+        peak: 0.15,
+      },
+      {
+        startFreq: 349.23,
+        endFreq: 340.0,
+        duration: 0.25,
+        delay: 0.56,
+        peak: 0.15,
+      },
+      {
+        startFreq: 329.63,
+        endFreq: 215.0,
+        duration: 0.85,
+        delay: 0.84,
+        peak: 0.17,
+      },
+    ];
+    steps.forEach((s) => {
+      this.brassWah({
+        startFreq: s.startFreq,
+        endFreq: s.endFreq,
+        duration: s.duration,
+        delay: s.delay,
+        peak: s.peak,
+        wahDepth: 820,
       });
     });
-    this.vibrate([60, 45, 90], false);
+    this.vibrate([70, 50, 110], false);
   }
 }
 

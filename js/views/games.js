@@ -1,6 +1,6 @@
 import { repo, getUserColor } from "../repo.js";
 import { store } from "../store.js";
-import { gameAudio } from "../gameAudio.js";
+import { gameAudio, GAME_OVER_AUDIO_DURATION_MS } from "../gameAudio.js";
 
 const GLYPH_SYMBOLS = ["◆", "◈", "⬡", "✦", "⟁", "◇", "⬢", "✧", "⟐"];
 const PAD_FLASH_CLASSES = [
@@ -9,6 +9,7 @@ const PAD_FLASH_CLASSES = [
   "glyphPad--decoy",
   "glyphPad--miss",
 ];
+const GAME_OVER_LOCK_MS = GAME_OVER_AUDIO_DURATION_MS + 1000;
 
 const GAMES_CATALOG = [
   {
@@ -32,8 +33,17 @@ export function mountGames(root, modalHost) {
   let activeGameId = null;
   let unsubDestroy = null;
   let modalEscHandler = null;
+  let modalUnlockTimer = null;
+
+  function clearModalUnlockTimer() {
+    if (modalUnlockTimer) {
+      clearTimeout(modalUnlockTimer);
+      modalUnlockTimer = null;
+    }
+  }
 
   function closeModal() {
+    clearModalUnlockTimer();
     if (!modalHost) return;
     modalHost.hidden = true;
     modalHost.innerHTML = "";
@@ -43,21 +53,55 @@ export function mountGames(root, modalHost) {
     }
   }
 
-  function openModal(html, wireFn) {
+  function openModal(html, wireFn, lockMs = 0) {
     if (!modalHost) return;
+    clearModalUnlockTimer();
     modalHost.innerHTML = `<div class="modal__panel" role="dialog" aria-modal="true">${html}</div>`;
     modalHost.hidden = false;
 
+    const panel = modalHost.querySelector(".modal__panel");
+    const actionsEl = modalHost.querySelector(".modal__actions");
+    const actionButtons = Array.from(
+      modalHost.querySelectorAll(".modal__actions button"),
+    );
+
+    let locked = lockMs > 0;
+    if (locked) {
+      actionsEl?.classList.add("modal__actions--locked");
+      actionButtons.forEach((btn) => {
+        btn.disabled = true;
+      });
+      modalUnlockTimer = setTimeout(() => {
+        locked = false;
+        modalUnlockTimer = null;
+        actionsEl?.classList.remove("modal__actions--locked");
+        actionButtons.forEach((btn) => {
+          btn.disabled = false;
+        });
+      }, lockMs);
+    }
+
     const onBackdrop = (e) => {
+      if (locked) return;
       if (e.target === modalHost) cleanup();
     };
+    const onPanelPointerDown = (e) => {
+      if (locked) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     const cleanup = () => {
+      clearModalUnlockTimer();
       modalHost.removeEventListener("click", onBackdrop);
+      panel?.removeEventListener("pointerdown", onPanelPointerDown);
       closeModal();
     };
 
     modalHost.addEventListener("click", onBackdrop);
+    panel?.addEventListener("pointerdown", onPanelPointerDown);
     modalEscHandler = (e) => {
+      if (locked) return;
       if (e.key === "Escape") cleanup();
     };
     document.addEventListener("keydown", modalEscHandler);
@@ -295,7 +339,6 @@ export function mountGames(root, modalHost) {
       }
 
       pad.classList.remove(...PAD_FLASH_CLASSES);
-      // Force reflow on rapid re-flashes so the transition restarts cleanly
       void pad.offsetWidth;
       pad.classList.add(cls);
 
@@ -335,6 +378,11 @@ export function mountGames(root, modalHost) {
       statusEl.textContent = reason;
       startBtn.textContent = "Retry";
       startBtn.hidden = false;
+      startBtn.disabled = true;
+
+      schedule(() => {
+        if (phase === "over") startBtn.disabled = false;
+      }, GAME_OVER_LOCK_MS);
 
       openModal(
         `
@@ -365,6 +413,7 @@ export function mountGames(root, modalHost) {
               startNewRun();
             });
         },
+        GAME_OVER_LOCK_MS,
       );
     }
 
@@ -447,6 +496,7 @@ export function mountGames(root, modalHost) {
         Math.floor(Math.random() * 9),
         Math.floor(Math.random() * 9),
       ];
+      startBtn.disabled = false;
       startBtn.hidden = true;
       updateHud();
       playSequence();
@@ -523,6 +573,7 @@ export function mountGames(root, modalHost) {
 
     unsubDestroy = () => {
       clearTimers();
+      clearModalUnlockTimer();
     };
   }
 
