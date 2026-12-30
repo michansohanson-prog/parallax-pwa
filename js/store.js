@@ -47,8 +47,10 @@ export const store = {
     listeners.forEach((fn) => fn(event, payload));
   },
   login(userId) {
+    const cfg = USERS[userId];
+    if (!cfg) return false;
     this.userId = userId;
-    this.role = USERS[userId].role;
+    this.role = cfg.role;
     this.route = "home";
     this.chatActiveChannel = null;
     this.mailActiveFolder = null;
@@ -58,6 +60,7 @@ export const store = {
     repo.setSession(userId);
     this.emit("auth", { userId, role: this.role });
     this.emit("unread", this.unread);
+    return true;
   },
   logout() {
     this.userId = null;
@@ -73,6 +76,7 @@ export const store = {
     this.emit("unread", this.unread);
   },
   updatePlayer(patch) {
+    if (!this.userId || !this.player) return;
     this.player = { ...this.player, ...patch };
     repo.savePlayerState(this.userId, this.player);
     this.emit("player", this.player);

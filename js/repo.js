@@ -21,6 +21,14 @@ export const RARITY_ORDER = {
   legendary: 5,
 };
 
+const CSS_COLOR_RE =
+  /^(#[0-9a-f]{3,8}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*[\d.]+\s*\)|hsl\(\s*[\d.]+\s*,\s*[\d.]+%\s*,\s*[\d.]+%\s*\))$/i;
+
+export function sanitizeCssColor(raw, fallback = "#00e8ff") {
+  const s = String(raw || "").trim();
+  return CSS_COLOR_RE.test(s) ? s : fallback;
+}
+
 function makePlaceholderMapDataUri(label, scale, accent, bg) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
     <defs>
@@ -546,9 +554,11 @@ function syncUserUnreadInventoryFlag(userId) {
 }
 
 export function getUserColor(userId) {
-  if (userId && USERS[userId]?.color) return USERS[userId].color;
+  if (userId && USERS[userId]?.color) {
+    return sanitizeCssColor(USERS[userId].color);
+  }
   const npc = readAllNpcs().find((n) => n.id === userId);
-  if (npc?.color) return npc.color;
+  if (npc?.color) return sanitizeCssColor(npc.color);
   const key = String(userId || "");
   let hash = 0;
   for (let i = 0; i < key.length; i += 1) {
@@ -672,7 +682,7 @@ export const repo = {
     const entry = ensureMapEntry(all, mapId);
     const record = {
       id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      color: stroke.color || getUserColor(actorUserId),
+      color: sanitizeCssColor(stroke.color, getUserColor(actorUserId)),
       width: Number(stroke.width) || 3,
       points: stroke.points,
       ownerId: actorUserId,
@@ -754,12 +764,17 @@ export const repo = {
     if (USERS[actorUserId]?.role !== "admin") return false;
     const all = readAllMapsState();
     const entry = ensureMapEntry(all, mapId);
+    const nextVal = Boolean(revealedValue);
+    let changed = false;
     cells.forEach(({ r, c }) => {
       if (r >= 0 && r < FOW_ROWS && c >= 0 && c < FOW_COLS) {
-        entry.revealed[r][c] = Boolean(revealedValue);
+        if (entry.revealed[r][c] !== nextVal) {
+          entry.revealed[r][c] = nextVal;
+          changed = true;
+        }
       }
     });
-    writeAllMapsState(all, mapId);
+    if (changed) writeAllMapsState(all, mapId);
     return true;
   },
   resetMapFow(mapId, revealedValue, actorUserId) {
@@ -793,7 +808,7 @@ export const repo = {
     const record = {
       id,
       name: cleanName,
-      color: color || getUserColor(id),
+      color: color ? sanitizeCssColor(color) : getUserColor(id),
       affiliation: String(affiliation || "").trim() || "Independent",
       location: String(location || "").trim() || "Unknown",
       notes: String(notes || "").trim(),
@@ -829,7 +844,7 @@ export const repo = {
           id,
           kind: "party",
           name: state.name || cfg.defaults?.name || id,
-          color: cfg.color || getUserColor(id),
+          color: sanitizeCssColor(cfg.color, getUserColor(id)),
           affiliation:
             state.affiliation || cfg.defaults?.affiliation || "Party",
           location: state.location || cfg.defaults?.location || "Unknown",
@@ -841,7 +856,7 @@ export const repo = {
       id: n.id,
       kind: "npc",
       name: n.name,
-      color: n.color || getUserColor(n.id),
+      color: sanitizeCssColor(n.color, getUserColor(n.id)),
       affiliation: n.affiliation || "Independent",
       location: n.location || "Unknown",
       notes: n.notes || "",
@@ -851,9 +866,11 @@ export const repo = {
   },
 
   loadPlayerState(userId) {
+    const cfg = USERS[userId];
+    if (!cfg) return null;
     const base = {
-      ...USERS[userId].defaults,
-      items: [...USERS[userId].defaults.items],
+      ...cfg.defaults,
+      items: [...cfg.defaults.items],
     };
     try {
       const raw = localStorage.getItem(STATE_PREFIX + userId);
@@ -1256,6 +1273,9 @@ export const repo = {
     );
   },
   createTradeOffer({ fromUserId, toUserId, item }) {
+    if (!fromUserId || !toUserId || fromUserId === toUserId || !item?.id) {
+      return null;
+    }
     const trades = readAllTrades();
     const offer = {
       id: `trd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1312,7 +1332,8 @@ export const repo = {
         ? cloneItems(ADMIN_STARTER_ITEMS)
         : [];
 
-    if (accept) {
+    const hasOfferedItem = senderItems.some((it) => it.id === offer.item?.id);
+    if (accept && hasOfferedItem) {
       allInv[offer.fromUserId] = senderItems.filter(
         (it) => it.id !== offer.item.id,
       );
@@ -1326,7 +1347,7 @@ export const repo = {
     }
 
     syncUserUnreadInventoryFlag(recipientUserId);
-    return { offer, accepted: Boolean(accept) };
+    return { offer, accepted: Boolean(accept && hasOfferedItem) };
   },
   subscribeTrades(onUpdate) {
     return subscribeBus("trades", TRADES_KEY, onUpdate);

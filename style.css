@@ -1979,23 +1979,6 @@ body {
 .invGiftSelect {
   max-width: none;
 }
-@keyframes invPulse {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 1px var(--rarity),
-      0 0 20px color-mix(in srgb, var(--rarity) 80%, transparent),
-      0 0 38px -4px color-mix(in srgb, var(--rarity) 55%, transparent),
-      inset 0 0 16px -4px color-mix(in srgb, var(--rarity) 40%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1.5px #fff,
-      0 0 28px color-mix(in srgb, var(--rarity) 95%, transparent),
-      0 0 52px -2px color-mix(in srgb, var(--rarity) 75%, transparent),
-      inset 0 0 22px -2px color-mix(in srgb, var(--rarity) 55%, transparent);
-  }
-}
 
 /* ===== Maps View ===== */
 .mapsGalleryView,

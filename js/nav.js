@@ -48,6 +48,10 @@ export function initNav() {
     if (open) syncBadges();
   }
 
+  const onKeyDown = (e) => {
+    if (e.key === "Escape" && !overlay.hidden) setOpen(false);
+  };
+
   navBtn.addEventListener("click", () => setOpen(true));
   closeBtn.addEventListener("click", () => setOpen(false));
   overlay.addEventListener("click", (e) => {
@@ -61,9 +65,7 @@ export function initNav() {
     });
   });
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !overlay.hidden) setOpen(false);
-  });
+  document.addEventListener("keydown", onKeyDown);
 
   const unsub = store.subscribe((event) => {
     if (event === "unread" || event === "auth") syncBadges();
@@ -74,6 +76,9 @@ export function initNav() {
   return {
     isOpen: () => !overlay.hidden,
     close: () => setOpen(false),
-    destroy: unsub,
+    destroy: () => {
+      document.removeEventListener("keydown", onKeyDown);
+      unsub();
+    },
   };
 }

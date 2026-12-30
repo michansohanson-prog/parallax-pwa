@@ -78,7 +78,6 @@ repo.subscribeChat((payload) => {
 
   if (!onChatPage || !onSameChannel) {
     store.setChatChannelUnread(channel, true);
-    if (!onChatPage) store.clearUnread("home");
   }
 });
 
@@ -123,6 +122,11 @@ store.subscribe((event) => {
     syncIncomingTradeBadge();
     store.syncMailUnreadFromRepo();
     renderRoute();
+  }
+  if (event === "auth" && !store.userId && unmountCurrent) {
+    unmountCurrent();
+    unmountCurrent = null;
+    viewRoot.innerHTML = "";
   }
   if (event === "route") renderRoute();
 });

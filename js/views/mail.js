@@ -5,6 +5,7 @@ import {
   getContactName,
   resolveUserIdByNameOrId,
   isAuthorizedMediaSender,
+  sanitizeCssColor,
 } from "../repo.js";
 import { store } from "../store.js";
 
@@ -14,6 +15,16 @@ function escapeHtml(str) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function isSafeMediaUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  if (s.startsWith("https://") || s.startsWith("http://")) return true;
+  if (s.startsWith("./") || s.startsWith("../") || s.startsWith("/")) {
+    return !s.startsWith("//");
+  }
+  return false;
 }
 
 function formatDateTime(iso) {
@@ -61,7 +72,7 @@ export function mountMail(root, modalHost) {
       ...npcs.map((n) => ({
         id: n.id,
         label: `${n.name} (NPC)`,
-        color: n.color || getUserColor(n.id),
+        color: sanitizeCssColor(n.color, getUserColor(n.id)),
         unreadCount: repo.getUnreadMailCount(n.id),
       })),
     ];
@@ -95,7 +106,7 @@ export function mountMail(root, modalHost) {
       contacts.push({
         id: n.id,
         label: n.name,
-        color: n.color || getUserColor(n.id),
+        color: sanitizeCssColor(n.color, getUserColor(n.id)),
       });
     });
     return contacts;
@@ -287,7 +298,7 @@ export function mountMail(root, modalHost) {
             ${friendContacts
               .map(
                 (c) =>
-                  `<button type="button" class="mailFriendOption" data-name="${escapeHtml(c.label)}" style="--user-color:${c.color}">${escapeHtml(c.label)}</button>`,
+                  `<button type="button" class="mailFriendOption" data-name="${escapeHtml(c.label)}" style="--user-color:${sanitizeCssColor(c.color)}">${escapeHtml(c.label)}</button>`,
               )
               .join("")}
           </div>
@@ -428,20 +439,22 @@ export function mountMail(root, modalHost) {
       : escapeHtml((msg.unknownRecipients || []).join(", ") || "Unknown");
 
     const allowMedia = isAuthorizedMediaSender(msg.fromUserId);
-    const mediaHTML = allowMedia
-      ? `
-        ${
-          msg.imageUrl
-            ? `<div class="mailMedia"><img class="mailMedia__img" src="${escapeHtml(msg.imageUrl)}" alt="Attached image" /></div>`
-            : ""
-        }
-        ${
-          msg.videoUrl
-            ? `<div class="mailMedia"><video class="mailMedia__video" src="${escapeHtml(msg.videoUrl)}" controls playsinline preload="metadata"></video></div>`
-            : ""
-        }
-      `
-      : "";
+    const safeImg =
+      allowMedia && isSafeMediaUrl(msg.imageUrl) ? msg.imageUrl : "";
+    const safeVid =
+      allowMedia && isSafeMediaUrl(msg.videoUrl) ? msg.videoUrl : "";
+    const mediaHTML = `
+      ${
+        safeImg
+          ? `<div class="mailMedia"><img class="mailMedia__img" src="${escapeHtml(safeImg)}" alt="Attached image" /></div>`
+          : ""
+      }
+      ${
+        safeVid
+          ? `<div class="mailMedia"><video class="mailMedia__video" src="${escapeHtml(safeVid)}" controls playsinline preload="metadata"></video></div>`
+          : ""
+      }
+    `;
 
     openModal(
       `

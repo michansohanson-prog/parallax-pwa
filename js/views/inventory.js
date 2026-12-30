@@ -228,6 +228,7 @@ export function mountInventory(root, modalHost) {
   function openTradeRequestsModal() {
     const incoming = repo.getIncomingTrades(store.userId);
     if (!incoming.length) {
+      activeOfferIndex = 0;
       syncTradeRequestButton();
       return;
     }
@@ -329,7 +330,7 @@ export function mountInventory(root, modalHost) {
             .join(" ");
 
           return `
-            <button class="${classes}" type="button" data-id="${item.id}">
+            <button class="${classes}" type="button" data-id="${escapeHtml(item.id)}">
               <div class="invCard__top">
                 <span class="invCard__title">${escapeHtml(item.name)}</span>
                 <span class="invCard__rank">${formatRarity(item.rarity)}${pending ? " · OFFERED" : ""}</span>

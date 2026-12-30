@@ -1,4 +1,4 @@
-import { USERS, repo, getUserColor } from "../repo.js";
+import { USERS, repo, getUserColor, getContactName } from "../repo.js";
 import { store, isChatChannelUnread } from "../store.js";
 import { createUserSelect } from "../ui/userSelect.js";
 
@@ -8,13 +8,28 @@ const CHANNELS = [
 ];
 
 function getRecipientOptions(currentUserId) {
-  return Object.entries(USERS)
-    .filter(([id]) => id !== currentUserId)
-    .map(([id, cfg]) => ({
-      id,
-      label: cfg.defaults?.name || id,
-      color: cfg.color || getUserColor(id),
-    }));
+  const { party, npcs } = repo.getFriendsRoster(currentUserId);
+  const all = [
+    ...Object.entries(USERS)
+      .filter(([id]) => id !== currentUserId)
+      .map(([id, cfg]) => ({
+        id,
+        label: cfg.defaults?.name || id,
+        color: cfg.color || getUserColor(id),
+      })),
+    ...party
+      .filter((p) => p.id !== currentUserId)
+      .map((p) => ({ id: p.id, label: p.name, color: p.color })),
+    ...npcs
+      .filter((n) => n.id !== currentUserId)
+      .map((n) => ({ id: n.id, label: n.name, color: n.color })),
+  ];
+  const seen = new Set();
+  return all.filter((opt) => {
+    if (seen.has(opt.id)) return false;
+    seen.add(opt.id);
+    return true;
+  });
 }
 
 function messageTimeMs(msg) {
@@ -145,20 +160,19 @@ export function mountChat(root) {
   function syncComposerState() {
     const isWhisper = activeChannel === "whispers";
     whisperBar.hidden = !isWhisper;
-    const targetName =
-      USERS[selectedRecipient]?.defaults?.name || selectedRecipient;
+    const targetName = getContactName(selectedRecipient);
     input.placeholder = isWhisper
       ? `Whisper to ${targetName}…`
       : "Message the party…";
   }
 
-  function markChannelSeenNow(channel) {
+  function markChannelSeenNow(channel, updateBaseline = false) {
     const maxMs = latestMsForChannel(channel);
     const current = repo.loadChatSeen(store.userId);
     if (maxMs > (current[channel] || 0)) {
       const nextSeen = { ...current, [channel]: maxMs };
       repo.saveChatSeen(store.userId, nextSeen);
-      seenAtMount = nextSeen;
+      if (updateBaseline) seenAtMount = nextSeen;
     }
     store.clearChatChannelUnread(channel);
   }
@@ -259,7 +273,7 @@ export function mountChat(root) {
 
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
-      markChannelSeenNow(activeChannel);
+      markChannelSeenNow(activeChannel, false);
 
       activeChannel = tab.dataset.channel;
       viewedChannels.add(activeChannel);
@@ -287,16 +301,14 @@ export function mountChat(root) {
         store.userId,
       toUserId: activeChannel === "whispers" ? selectedRecipient : null,
       toName:
-        activeChannel === "whispers"
-          ? USERS[selectedRecipient]?.defaults?.name || selectedRecipient
-          : null,
+        activeChannel === "whispers" ? getContactName(selectedRecipient) : null,
       text,
       time: now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       createdAt: now.toISOString(),
     };
 
     repo.appendMessage(activeChannel, record);
-    markChannelSeenNow(activeChannel);
+    markChannelSeenNow(activeChannel, true);
 
     input.value = "";
     renderFeed();
@@ -342,7 +354,7 @@ export function mountChat(root) {
     unsubscribeChat();
     unsubscribeSeen();
     whisperSelect.destroy();
-    viewedChannels.forEach((ch) => markChannelSeenNow(ch));
+    viewedChannels.forEach((ch) => markChannelSeenNow(ch, false));
     store.setChatActiveChannel(null);
   };
 }

@@ -1,4 +1,4 @@
-import { repo, getUserColor } from "../repo.js";
+import { repo, getUserColor, sanitizeCssColor } from "../repo.js";
 import { store } from "../store.js";
 
 function escapeHtml(str) {
@@ -197,7 +197,7 @@ export function mountFriends(root, modalHost) {
   }
 
   function renderCard(contact) {
-    const color = contact.color || getUserColor(contact.id);
+    const color = sanitizeCssColor(contact.color || getUserColor(contact.id));
     const adminActions =
       isAdmin && contact.kind === "npc"
         ? `

@@ -39,7 +39,7 @@ export function initAuth(modalHost) {
     modalHost.hidden = false;
 
     const onBackdrop = (e) => {
-      if (e.target === modalHost) closeLogoutModal();
+      if (e.target === modalHost) cleanupAndClose();
     };
 
     const cleanupAndClose = () => {

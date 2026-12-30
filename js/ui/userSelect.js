@@ -1,4 +1,4 @@
-import { getUserColor } from "../repo.js";
+import { getUserColor, sanitizeCssColor } from "../repo.js";
 
 function escapeHtml(str) {
   return String(str)
@@ -23,7 +23,7 @@ export function createUserSelect({
   const list = options.map((opt) => ({
     id: opt.id,
     label: opt.label,
-    color: opt.color || getUserColor(opt.id),
+    color: sanitizeCssColor(opt.color || getUserColor(opt.id)),
   }));
 
   let selectedId = list.some((o) => o.id === value)
@@ -174,6 +174,7 @@ export function createUserSelect({
     setValue: (nextId) => setValue(nextId, false),
     close,
     destroy: () => {
+      close();
       document.removeEventListener("click", onDocClick);
     },
   };

@@ -45,6 +45,7 @@
             id="loginUser"
             class="modal__input login__input"
             placeholder="Username"
+            autocomplete="username"
             required
           />
           <input
@@ -52,9 +53,10 @@
             id="loginPass"
             class="modal__input login__input"
             placeholder="Password"
+            autocomplete="current-password"
             required
           />
-          <p id="loginError" class="login__error" hidden></p>
+          <p id="loginError" class="login__error" role="alert" hidden></p>
           <button class="modal__confirm login__submit" type="submit">
             Enter
           </button>
@@ -97,11 +99,18 @@
       </header>
 
       <!-- Active page mounts here -->
-      <main id="viewRoot" class="viewRoot"></main>
+      <main id="viewRoot" class="viewRoot" tabindex="-1"></main>
     </div>
 
     <!-- Navigation overlay (8 cards in 4x2 grid + 1 centered Friends card below) -->
-    <div id="navOverlay" class="navOverlay" hidden>
+    <div
+      id="navOverlay"
+      class="navOverlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Navigation menu"
+      hidden
+    >
       <button
         id="navClose"
         class="navOverlay__close"
@@ -159,7 +168,13 @@
     </div>
 
     <!-- Shared Modal Host (views render modal content here) -->
-    <div id="modalHost" class="modal" hidden></div>
+    <div
+      id="modalHost"
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      hidden
+    ></div>
 
     <script type="module" src="js/main.js"></script>
   </body>

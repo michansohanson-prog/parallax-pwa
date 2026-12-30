@@ -49,7 +49,14 @@ export function mountHome(root, modalHost) {
   `;
 
   let escHandler = null;
+  let backdropHandler = null;
+
   function closeModal() {
+    if (!modalHost) return;
+    if (backdropHandler) {
+      modalHost.removeEventListener("click", backdropHandler);
+      backdropHandler = null;
+    }
     modalHost.hidden = true;
     modalHost.innerHTML = "";
     if (escHandler) {
@@ -58,7 +65,23 @@ export function mountHome(root, modalHost) {
     }
   }
 
+  function attachModalLifecycle() {
+    if (!modalHost) return;
+    if (backdropHandler)
+      modalHost.removeEventListener("click", backdropHandler);
+    backdropHandler = (e) => {
+      if (e.target === modalHost) closeModal();
+    };
+    modalHost.addEventListener("click", backdropHandler);
+    if (escHandler) document.removeEventListener("keydown", escHandler);
+    escHandler = (e) => {
+      if (e.key === "Escape") closeModal();
+    };
+    document.addEventListener("keydown", escHandler);
+  }
+
   function openNumberModal(title, currentVal, onSave) {
+    if (!modalHost) return;
     modalHost.innerHTML = `
       <div class="modal__panel">
         <h2 class="modal__title">${title}</h2>
@@ -70,6 +93,8 @@ export function mountHome(root, modalHost) {
       </div>
     `;
     modalHost.hidden = false;
+    attachModalLifecycle();
+
     const input = modalHost.querySelector("#numModalInput");
     requestAnimationFrame(() => input.focus());
     const commit = () => {
@@ -87,13 +112,10 @@ export function mountHome(root, modalHost) {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") commit();
     });
-    escHandler = (e) => {
-      if (e.key === "Escape") closeModal();
-    };
-    document.addEventListener("keydown", escHandler);
   }
 
   function openGoldModal(sign) {
+    if (!modalHost || !store.player) return;
     let pending = store.player.gold;
     modalHost.innerHTML = `
       <div class="modal__panel ${sign < 0 ? "goldModal--dec" : ""}">
@@ -121,6 +143,8 @@ export function mountHome(root, modalHost) {
       valuesEl.appendChild(btn);
     });
     modalHost.hidden = false;
+    attachModalLifecycle();
+
     modalHost
       .querySelector(".modal__cancel")
       .addEventListener("click", closeModal);
@@ -128,19 +152,11 @@ export function mountHome(root, modalHost) {
       store.updatePlayer({ gold: pending });
       closeModal();
     });
-    escHandler = (e) => {
-      if (e.key === "Escape") closeModal();
-    };
-    document.addEventListener("keydown", escHandler);
   }
-
-  const onBackdrop = (e) => {
-    if (e.target === modalHost) closeModal();
-  };
-  modalHost.addEventListener("click", onBackdrop);
 
   function render() {
     const p = store.player;
+    if (!p) return;
     const isAdmin = store.role === "admin";
     const userColor = getUserColor(store.userId);
     const nameEl = root.querySelector("#playerName");
@@ -158,7 +174,7 @@ export function mountHome(root, modalHost) {
 
     const list = root.querySelector("#itemsList");
     const frag = document.createDocumentFragment();
-    p.items.forEach((name, idx) => {
+    (p.items || []).forEach((name, idx) => {
       const li = document.createElement("li");
       li.className = "item";
       const span = document.createElement("span");
@@ -195,14 +211,14 @@ export function mountHome(root, modalHost) {
   root
     .querySelector("#levelUpdateBtn")
     .addEventListener("click", () =>
-      openNumberModal("Update Level", store.player.level, (level) =>
+      openNumberModal("Update Level", store.player?.level ?? 1, (level) =>
         store.updatePlayer({ level }),
       ),
     );
   root
     .querySelector("#hpUpdateBtn")
     .addEventListener("click", () =>
-      openNumberModal("Update Max HP", store.player.maxHp, (maxHp) =>
+      openNumberModal("Update Max HP", store.player?.maxHp ?? 1, (maxHp) =>
         store.updatePlayer({ maxHp }),
       ),
     );
@@ -261,7 +277,6 @@ export function mountHome(root, modalHost) {
 
   return () => {
     unsub();
-    modalHost.removeEventListener("click", onBackdrop);
     closeModal();
   };
 }

@@ -12,14 +12,25 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;");
 }
 
+function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return (px - ax) ** 2 + (py - ay) ** 2;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  return (px - projX) ** 2 + (py - projY) ** 2;
+}
+
 function drawFowOnCanvas(ctx, w, h, revealed, isAdmin) {
   ctx.clearRect(0, 0, w, h);
   const cellW = w / FOW_GRID.cols;
   const cellH = h / FOW_GRID.rows;
+  ctx.fillStyle = isAdmin ? "rgba(8, 4, 22, 0.58)" : "rgba(6, 3, 18, 0.98)";
   for (let r = 0; r < FOW_GRID.rows; r += 1) {
     for (let c = 0; c < FOW_GRID.cols; c += 1) {
       if (revealed[r]?.[c]) continue;
-      ctx.fillStyle = isAdmin ? "rgba(8, 4, 22, 0.58)" : "rgba(6, 3, 18, 0.98)";
       ctx.fillRect(c * cellW, r * cellH, cellW + 0.5, cellH + 0.5);
     }
   }
@@ -48,10 +59,28 @@ export function mountMaps(root, modalHost) {
   let isPaintingFow = false;
   let fowRectStart = null;
   let fowRectCurrent = null;
-  let pendingFowCells = [];
+  let pendingFowMap = new Map();
   let fowFlushTimer = null;
   let unsubMaps = null;
-  let galleryCleanup = null;
+
+  function clearFowTimer() {
+    if (fowFlushTimer) {
+      clearTimeout(fowFlushTimer);
+      fowFlushTimer = null;
+    }
+    pendingFowMap.clear();
+  }
+
+  function resetStageGestures() {
+    pointers.clear();
+    lastPinchDist = null;
+    isPanning = false;
+    activeStroke = null;
+    isPaintingFow = false;
+    fowRectStart = null;
+    fowRectCurrent = null;
+    clearFowTimer();
+  }
 
   function closeModal() {
     if (!modalHost) return;
@@ -102,13 +131,10 @@ export function mountMaps(root, modalHost) {
   }
 
   function renderGallery() {
+    resetStageGestures();
     if (unsubMaps) {
       unsubMaps();
       unsubMaps = null;
-    }
-    if (galleryCleanup) {
-      galleryCleanup();
-      galleryCleanup = null;
     }
 
     root.innerHTML = `
@@ -118,7 +144,7 @@ export function mountMaps(root, modalHost) {
             (m) => `
             <button type="button" class="mapTile" data-map-id="${escapeHtml(m.id)}">
               <div class="mapTilePreview" data-map-id="${escapeHtml(m.id)}">
-                <img class="mapTilePreview__img" src="${escapeHtml(m.imageUrl)}" alt="${escapeHtml(m.title)}" />
+                <img class="mapTilePreview__img" src="${escapeHtml(m.imageUrl)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async" />
                 <canvas class="mapTilePreview__fow" width="300" height="400"></canvas>
               </div>
               <div class="mapTile__body">
@@ -153,14 +179,28 @@ export function mountMaps(root, modalHost) {
     const list =
       scope === "global" ? state.globalStrokes : state.personalStrokes;
     const hitRadius = 0.035;
+    const hitRadiusSq = hitRadius * hitRadius;
 
     const target = [...list].reverse().find((s) => {
       if (scope === "global" && !isAdmin && s.ownerId !== store.userId) {
         return false;
       }
-      return (s.points || []).some(
-        (p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= hitRadius,
-      );
+      const pts = s.points || [];
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        if (
+          pointToSegmentDistSq(
+            pt.x,
+            pt.y,
+            pts[i].x,
+            pts[i].y,
+            pts[i + 1].x,
+            pts[i + 1].y,
+          ) <= hitRadiusSq
+        ) {
+          return true;
+        }
+      }
+      return false;
     });
 
     if (!target) return;
@@ -168,6 +208,7 @@ export function mountMaps(root, modalHost) {
   }
 
   function renderStage() {
+    resetStageGestures();
     if (unsubMaps) {
       unsubMaps();
       unsubMaps = null;
@@ -251,6 +292,7 @@ export function mountMaps(root, modalHost) {
 
     function clientToStage(clientX, clientY) {
       const rect = wrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return { x: 0, y: 0 };
       const x = ((clientX - rect.left) / rect.width) * STAGE_W;
       const y = ((clientY - rect.top) / rect.height) * STAGE_H;
       return {
@@ -397,16 +439,13 @@ export function mountMaps(root, modalHost) {
     function renderOverlays() {
       const state = repo.loadMapState(activeMapId, store.userId);
 
-      // Draw layer
       drawCtx.clearRect(0, 0, STAGE_W, STAGE_H);
       drawStrokesList(state.globalStrokes);
       drawStrokesList(state.personalStrokes);
       if (activeStroke) drawStrokesList([activeStroke]);
 
-      // FoW layer
       drawFowOnCanvas(fowCtx, STAGE_W, STAGE_H, state.revealed, isAdmin);
 
-      // Box FoW preview
       if (fowRectStart && fowRectCurrent) {
         const x0 = Math.min(fowRectStart.x, fowRectCurrent.x);
         const y0 = Math.min(fowRectStart.y, fowRectCurrent.y);
@@ -421,7 +460,6 @@ export function mountMaps(root, modalHost) {
         fowCtx.restore();
       }
 
-      // Pins layer (hide unrevealed pins from players)
       pinsLayer.innerHTML = state.pins
         .filter((p) => {
           if (isAdmin) return true;
@@ -474,29 +512,46 @@ export function mountMaps(root, modalHost) {
       );
       for (let dr = -1; dr <= 1; dr += 1) {
         for (let dc = -1; dc <= 1; dc += 1) {
-          pendingFowCells.push({ r: r + dr, c: c + dc });
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr >= 0 && nr < FOW_GRID.rows && nc >= 0 && nc < FOW_GRID.cols) {
+            pendingFowMap.set(`${nr}:${nc}`, { r: nr, c: nc });
+          }
         }
       }
       if (fowFlushTimer) return;
       fowFlushTimer = setTimeout(() => {
         fowFlushTimer = null;
-        if (!pendingFowCells.length) return;
+        if (!pendingFowMap.size) return;
+        const cells = Array.from(pendingFowMap.values());
+        pendingFowMap.clear();
         repo.setMapFowCells(
           activeMapId,
-          pendingFowCells,
+          cells,
           fowAction === "reveal",
           store.userId,
         );
-        pendingFowCells = [];
         renderOverlays();
       }, 35);
     }
 
     function applyFowRect(p0, p1, revealedValue) {
-      const c0 = Math.floor((Math.min(p0.x, p1.x) / STAGE_W) * FOW_GRID.cols);
-      const c1 = Math.floor((Math.max(p0.x, p1.x) / STAGE_W) * FOW_GRID.cols);
-      const r0 = Math.floor((Math.min(p0.y, p1.y) / STAGE_H) * FOW_GRID.rows);
-      const r1 = Math.floor((Math.max(p0.y, p1.y) / STAGE_H) * FOW_GRID.rows);
+      const c0 = Math.max(
+        0,
+        Math.floor((Math.min(p0.x, p1.x) / STAGE_W) * FOW_GRID.cols),
+      );
+      const c1 = Math.min(
+        FOW_GRID.cols - 1,
+        Math.floor((Math.max(p0.x, p1.x) / STAGE_W) * FOW_GRID.cols),
+      );
+      const r0 = Math.max(
+        0,
+        Math.floor((Math.min(p0.y, p1.y) / STAGE_H) * FOW_GRID.rows),
+      );
+      const r1 = Math.min(
+        FOW_GRID.rows - 1,
+        Math.floor((Math.max(p0.y, p1.y) / STAGE_H) * FOW_GRID.rows),
+      );
       const cells = [];
       for (let r = r0; r <= r1; r += 1) {
         for (let c = c0; c <= c1; c += 1) {
@@ -634,9 +689,9 @@ export function mountMaps(root, modalHost) {
       }
       if (fowRectStart && fowRectCurrent) {
         applyFowRect(fowRectStart, fowRectCurrent, fowAction === "rect-reveal");
+        fowRectStart = null;
+        fowRectCurrent = null;
       }
-      fowRectStart = null;
-      fowRectCurrent = null;
       isPaintingFow = false;
       isPanning = false;
     };
@@ -644,8 +699,11 @@ export function mountMaps(root, modalHost) {
     viewport.addEventListener("pointerup", releasePointer);
     viewport.addEventListener("pointercancel", releasePointer);
 
-    root.querySelector("#mapBackBtn")?.addEventListener("click", renderGallery);
-    root.querySelector("#mapResetZoomBtn")?.addEventListener("click", () => {
+    root.querySelector("#mapBackBtn").addEventListener("click", () => {
+      activeMapId = null;
+      renderGallery();
+    });
+    root.querySelector("#mapResetZoomBtn").addEventListener("click", () => {
       scale = 1;
       tx = 0;
       ty = 0;
@@ -658,21 +716,18 @@ export function mountMaps(root, modalHost) {
         renderStage();
       });
     });
-
     root.querySelectorAll("[data-scope]").forEach((btn) => {
       btn.addEventListener("click", () => {
         scope = btn.dataset.scope;
         renderStage();
       });
     });
-
     root.querySelectorAll("[data-draw]").forEach((btn) => {
       btn.addEventListener("click", () => {
         drawTool = btn.dataset.draw;
         renderStage();
       });
     });
-
     root.querySelectorAll("[data-fow]").forEach((btn) => {
       btn.addEventListener("click", () => {
         fowAction = btn.dataset.fow;
@@ -684,36 +739,29 @@ export function mountMaps(root, modalHost) {
       repo.undoMapStroke(activeMapId, scope, store.userId);
       renderOverlays();
     });
-
     root.querySelector("#mapClearBtn")?.addEventListener("click", () => {
       repo.clearMapStrokes(activeMapId, scope, store.userId);
       renderOverlays();
     });
-
     root.querySelector("#fowRevealAllBtn")?.addEventListener("click", () => {
       repo.resetMapFow(activeMapId, true, store.userId);
       renderOverlays();
     });
-
     root.querySelector("#fowResetBtn")?.addEventListener("click", () => {
       repo.resetMapFow(activeMapId, false, store.userId);
       renderOverlays();
     });
 
-    unsubMaps = repo.subscribeMaps((ev) => {
-      if (!ev.mapId || ev.mapId === activeMapId) renderOverlays();
-    });
-
     applyTransform();
     renderOverlays();
+    unsubMaps = repo.subscribeMaps(() => renderOverlays());
   }
 
   renderGallery();
 
   return () => {
-    if (fowFlushTimer) clearTimeout(fowFlushTimer);
+    clearFowTimer();
     if (unsubMaps) unsubMaps();
-    if (galleryCleanup) galleryCleanup();
     closeModal();
   };
 }
