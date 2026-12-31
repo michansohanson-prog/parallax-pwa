@@ -1,0 +1,81 @@
+// Single source of truth for campaign lore.
+// Add entries here and set `published: true` or `false`, then push to GitHub.
+// Bump `updatedAt` whenever you edit an existing entry so browsers refresh it.
+
+export const LORE_CATEGORIES = [
+  { id: "people", label: "People", icon: "🧑" },
+  { id: "factions", label: "Factions", icon: "🏴" },
+  { id: "locations", label: "Locations", icon: "🏛️" },
+  { id: "items", label: "Items", icon: "⚔️" },
+  { id: "history", label: "History", icon: "📜" },
+  { id: "other", label: "Other", icon: "✦" },
+];
+
+export const SEED_LORE = [
+  {
+    id: "lore-people-veyra",
+    category: "people",
+    title: "Archon Veyra",
+    subtitle: "Keeper of the Signal Sanctum",
+    body: "Few have seen Veyra without a brass astrolabe strapped to one wrist. She routes relay decrees across the spire districts and rarely answers the same cipher twice.",
+    imageUrl: "",
+    published: true,
+    createdAt: "2026-12-29T18:00:00.000Z",
+    updatedAt: "2026-12-29T18:00:00.000Z",
+  },
+  {
+    id: "lore-factions-vanguard",
+    category: "factions",
+    title: "The Spire Vanguard",
+    subtitle: "Contracted couriers & perimeter wardens",
+    body: "Operating between transit rails and dockside wards, the Vanguard takes jobs that neither the guild brokers nor the city watch will sign in ink.",
+    imageUrl: "",
+    published: true,
+    createdAt: "2026-12-28T14:30:00.000Z",
+    updatedAt: "2026-12-28T14:30:00.000Z",
+  },
+  {
+    id: "lore-locations-pier04",
+    category: "locations",
+    title: "Pier 04 Freight Yard",
+    subtitle: "Neon tide-locks & contraband cranes",
+    body: "Salt corrosion eats the lower gantries fast, so smugglers favor the dry-dock cranes after midnight. Unverified relays have been reported near Crane 7.",
+    imageUrl: "",
+    published: true,
+    createdAt: "2026-12-30T02:15:00.000Z",
+    updatedAt: "2026-12-30T02:15:00.000Z",
+  },
+  {
+    id: "lore-items-ledger",
+    category: "items",
+    title: "Chrono Ledger",
+    subtitle: "Lead-bound debt & tide register",
+    body: "A ledger whose marginalia shifts whenever a contract is broken. Rumor says the lower vault holds a duplicate copy with missing pages.",
+    imageUrl: "",
+    published: true,
+    createdAt: "2026-12-27T09:00:00.000Z",
+    updatedAt: "2026-12-27T09:00:00.000Z",
+  },
+  {
+    id: "lore-history-eclipse",
+    category: "history",
+    title: "The Third Eclipse",
+    subtitle: "Seven hours of dead beacons",
+    body: "During the winter eclipse, every relay above Aetheris Reach went dark. When power returned, two harbor bells were chiming out of phase.",
+    imageUrl: "",
+    published: true,
+    createdAt: "2026-12-26T20:00:00.000Z",
+    updatedAt: "2026-12-26T20:00:00.000Z",
+  },
+  {
+    id: "lore-other-draft",
+    category: "other",
+    title: "Sublevel Chorus (Draft)",
+    subtitle: "Unverified resonance log",
+    body: "Staging note: set published to true in js/lore-seed.js and push when the party breaches Brass Vault — Sublevel 2.",
+    imageUrl: "",
+    published: false,
+    createdAt: "2026-12-30T12:00:00.000Z",
+    updatedAt: "2026-12-30T12:00:00.000Z",
+  },
+];

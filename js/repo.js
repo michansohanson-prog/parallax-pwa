@@ -1,11 +1,17 @@
 // Persistence seam: localStorage now, Supabase Postgres + Realtime later.
+import { LORE_CATEGORIES, SEED_LORE } from "./lore-seed.js";
+
+export { LORE_CATEGORIES };
+
 const SESSION_KEY = "parallax.session.v1";
 const STATE_PREFIX = "parallax.state.v1:";
 const UNREAD_PREFIX = "parallax.unread.v1:";
 const CHAT_SEEN_PREFIX = "parallax.chat_seen.v1:";
 const MAIL_SEEN_PREFIX = "parallax.mail_seen.v1:";
+const LORE_SEEN_PREFIX = "parallax.lore_seen.v1:";
 const CHAT_KEY = "parallax.chat.v1";
 const MAIL_KEY = "parallax.mail.v1";
+const LORE_KEY = "parallax.lore.v1";
 const NPCS_KEY = "parallax.npcs.v1";
 const MAPS_KEY = "parallax.maps.v1";
 const INVENTORY_KEY = "parallax.inventory.v1";
@@ -474,6 +480,96 @@ function writeAllMail(messages) {
   } catch (e) {
     console.warn("Mail save failed:", e);
   }
+}
+
+function normalizeLoreEntry(entry) {
+  const validCat = LORE_CATEGORIES.some((c) => c.id === entry?.category)
+    ? entry.category
+    : "other";
+  const now = new Date().toISOString();
+  return {
+    id: String(
+      entry?.id ||
+        `lore-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ),
+    category: validCat,
+    title: String(entry?.title || "Untitled").trim() || "Untitled",
+    subtitle: String(entry?.subtitle || "").trim(),
+    body: String(entry?.body || "").trim(),
+    imageUrl: String(entry?.imageUrl || "").trim(),
+    published: Boolean(entry?.published),
+    createdAt: entry?.createdAt || now,
+    updatedAt: entry?.updatedAt || entry?.createdAt || now,
+  };
+}
+
+function mergeSeedIntoLore(existing) {
+  const byId = new Map(existing.map((e) => [e.id, e]));
+  let changed = false;
+  for (const seed of SEED_LORE) {
+    const normalized = normalizeLoreEntry({ ...seed });
+    const cur = byId.get(normalized.id);
+    if (
+      !cur ||
+      cur.published !== normalized.published ||
+      Date.parse(normalized.updatedAt) > Date.parse(cur.updatedAt || 0)
+    ) {
+      byId.set(normalized.id, normalized);
+      changed = true;
+    }
+  }
+  return { entries: Array.from(byId.values()), changed };
+}
+
+function readAllLore() {
+  try {
+    const raw = localStorage.getItem(LORE_KEY);
+    if (raw === null) {
+      const seeded = SEED_LORE.map((e) => normalizeLoreEntry({ ...e }));
+      localStorage.setItem(LORE_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed.map(normalizeLoreEntry) : [];
+    const { entries, changed } = mergeSeedIntoLore(list);
+    if (changed) {
+      localStorage.setItem(LORE_KEY, JSON.stringify(entries));
+    }
+    return entries;
+  } catch {
+    return SEED_LORE.map((e) => normalizeLoreEntry({ ...e }));
+  }
+}
+
+function writeAllLore(entries) {
+  try {
+    localStorage.setItem(LORE_KEY, JSON.stringify(entries));
+  } catch (e) {
+    console.warn("Lore save failed:", e);
+  }
+  publishBus("lore", { entries });
+}
+
+function readLoreSeen(userId) {
+  if (!userId) return {};
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(LORE_SEEN_PREFIX + userId) || "{}",
+    );
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLoreSeen(userId, seenMap) {
+  if (!userId) return;
+  try {
+    localStorage.setItem(LORE_SEEN_PREFIX + userId, JSON.stringify(seenMap));
+  } catch (e) {
+    console.warn("Lore seen save failed:", e);
+  }
+  publishBus("lore_seen", { userId, seen: seenMap });
 }
 
 function readAllInventories() {
@@ -1204,6 +1300,54 @@ export const repo = {
       console.warn("Mail seen save failed:", e);
     }
     publishBus("mail_seen", { userId, seen: seenMap });
+  },
+
+  // ===== Lore Wiki (Seed-driven, Supabase-ready seam) =====
+  loadLoreEntries(viewerUserId) {
+    const isAdmin = USERS[viewerUserId]?.role === "admin";
+    return readAllLore()
+      .filter((e) => isAdmin || e.published !== false)
+      .sort(
+        (a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0),
+      );
+  },
+  isLoreUnread(entry, userId) {
+    if (!entry || !userId || entry.published === false) return false;
+    const seen = readLoreSeen(userId);
+    const seenAt = seen[entry.id];
+    if (!seenAt) return true;
+    return (
+      Date.parse(entry.updatedAt || entry.createdAt || 0) >
+      Date.parse(seenAt || 0)
+    );
+  },
+  getRecentlyAddedLore(userId, limit = 8) {
+    return this.loadLoreEntries(userId)
+      .filter((e) => this.isLoreUnread(e, userId))
+      .slice(0, limit);
+  },
+  getUnreadLoreCount(userId) {
+    if (!userId) return 0;
+    return this.loadLoreEntries(userId).filter((e) =>
+      this.isLoreUnread(e, userId),
+    ).length;
+  },
+  markLoreViewed(entryId, userId) {
+    if (!entryId || !userId) return;
+    const entry = readAllLore().find((e) => e.id === entryId);
+    if (!entry) return;
+    const seen = readLoreSeen(userId);
+    const stamp =
+      entry.updatedAt || entry.createdAt || new Date().toISOString();
+    if (seen[entryId] === stamp) return;
+    seen[entryId] = stamp;
+    writeLoreSeen(userId, seen);
+  },
+  subscribeLore(onUpdate) {
+    return subscribeBus("lore", LORE_KEY, onUpdate);
+  },
+  subscribeLoreSeen(onUpdate) {
+    return subscribeBus("lore_seen", LORE_SEEN_PREFIX, onUpdate);
   },
 
   // ===== Inventory & Trades (Supabase-ready seam) =====

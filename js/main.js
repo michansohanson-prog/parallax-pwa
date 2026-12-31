@@ -9,6 +9,7 @@ import { mountMail } from "./views/mail.js";
 import { mountFriends } from "./views/friends.js";
 import { mountMaps } from "./views/maps.js";
 import { mountGames } from "./views/games.js";
+import { mountLore } from "./views/lore.js";
 import { mountPlaceholder } from "./views/placeholder.js";
 
 const viewRoot = document.querySelector("#viewRoot");
@@ -26,6 +27,7 @@ const ROUTES = {
   },
   mail: { title: "MAIL", mount: (r) => mountMail(r, modalHost) },
   maps: { title: "MAPS", mount: (r) => mountMaps(r, modalHost) },
+  lore: { title: "LORE", mount: (r) => mountLore(r) },
   friends: { title: "FRIENDS", mount: (r) => mountFriends(r, modalHost) },
   games: { title: "GAMES", mount: (r) => mountGames(r, modalHost) },
 };
@@ -41,6 +43,7 @@ function renderRoute() {
     route !== "chat" &&
     route !== "inventory" &&
     route !== "mail" &&
+    route !== "lore" &&
     store.unread[route]
   ) {
     store.clearUnread(route);
@@ -108,6 +111,16 @@ repo.subscribeMail((payload) => {
   store.syncMailUnreadFromRepo();
 });
 
+repo.subscribeLore(() => {
+  if (!store.userId) return;
+  store.syncLoreUnreadFromRepo();
+});
+
+repo.subscribeLoreSeen((payload) => {
+  if (!store.userId || payload?.userId !== store.userId) return;
+  store.syncLoreUnreadFromRepo();
+});
+
 function syncIncomingTradeBadge() {
   if (!store.userId) return;
   const incoming = repo.getIncomingTrades(store.userId);
@@ -131,6 +144,7 @@ store.subscribe((event) => {
   if (event === "auth" && store.userId) {
     syncIncomingTradeBadge();
     store.syncMailUnreadFromRepo();
+    store.syncLoreUnreadFromRepo();
     renderRoute();
   }
   if (event === "auth" && !store.userId && unmountCurrent) {

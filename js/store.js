@@ -89,6 +89,7 @@ export const store = {
       route !== "chat" &&
       route !== "inventory" &&
       route !== "mail" &&
+      route !== "lore" &&
       this.unread[route]
     ) {
       this.clearUnread(route);
@@ -127,6 +128,11 @@ export const store = {
         ? repo.getAggregateUnreadMailCount(this.userId)
         : repo.getUnreadMailCount(this.userId);
     this.setUnread("mail", count > 0);
+  },
+  syncLoreUnreadFromRepo() {
+    if (!this.userId) return;
+    const count = repo.getUnreadLoreCount(this.userId);
+    this.setUnread("lore", count > 0);
   },
   setChatChannelUnread(channel, value = true) {
     if (!this.userId || (channel !== "party" && channel !== "whispers")) return;
