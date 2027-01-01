@@ -1,9 +1,4 @@
-const FRAME_COUNT = 10;
-const FRAME_W = 768;
-const FRAME_H = 1344;
-const LOOP_MS = 2000;
-const FRAME_MS = LOOP_MS / FRAME_COUNT;
-const SPRITE_SRC = "assets/animations/owl_lvl1_idle_00001_.webp";
+const VIDEO_SRC = "assets/animations/owl_baby_lvl1.mp4";
 
 export function mountPets(root) {
   root.innerHTML = `
@@ -23,14 +18,17 @@ export function mountPets(root) {
       </div>
 
       <div class="petsStage" aria-label="Baby Owl idle animation">
-        <canvas
-          id="petCanvas"
-          class="petCanvas"
-          width="${FRAME_W}"
-          height="${FRAME_H}"
-          role="img"
+        <video
+          id="petVideo"
+          class="petVideo"
+          src="${VIDEO_SRC}"
+          autoplay
+          loop
+          muted
+          playsinline
+          preload="auto"
           aria-label="Baby Owl idling"
-        ></canvas>
+        ></video>
       </div>
 
       <div class="petsActions">
@@ -41,55 +39,8 @@ export function mountPets(root) {
     </section>
   `;
 
-  const canvas = root.querySelector("#petCanvas");
-  const ctx = canvas?.getContext("2d");
-  const sheet = new Image();
-  sheet.src = SPRITE_SRC;
-
-  let rafId = 0;
-  let destroyed = false;
-  let startTime = 0;
-  let lastFrame = -1;
-
-  const drawFrame = (frameIndex) => {
-    if (!ctx || !sheet.complete || sheet.naturalWidth === 0) return;
-    const sheetFrameW = sheet.naturalWidth / FRAME_COUNT;
-    const sheetFrameH = sheet.naturalHeight;
-    const sx = frameIndex * sheetFrameW;
-    ctx.clearRect(0, 0, FRAME_W, FRAME_H);
-    ctx.drawImage(
-      sheet,
-      sx,
-      0,
-      sheetFrameW,
-      sheetFrameH,
-      0,
-      0,
-      FRAME_W,
-      FRAME_H,
-    );
-  };
-
-  const tick = (now) => {
-    if (destroyed) return;
-    if (!startTime) startTime = now;
-    const elapsed = (now - startTime) % LOOP_MS;
-    const frameIndex = Math.floor(elapsed / FRAME_MS) % FRAME_COUNT;
-    if (frameIndex !== lastFrame) {
-      lastFrame = frameIndex;
-      drawFrame(frameIndex);
-    }
-    rafId = requestAnimationFrame(tick);
-  };
-
-  sheet.addEventListener("load", () => {
-    if (destroyed) return;
-    lastFrame = -1;
-    startTime = performance.now();
-    drawFrame(0);
-  });
-
-  rafId = requestAnimationFrame(tick);
+  const video = root.querySelector("#petVideo");
+  video?.play().catch(() => {});
 
   const onActionClick = (e) => {
     const btn = e.target.closest(".petActionBtn");
@@ -99,8 +50,11 @@ export function mountPets(root) {
   root.addEventListener("click", onActionClick);
 
   return () => {
-    destroyed = true;
-    cancelAnimationFrame(rafId);
     root.removeEventListener("click", onActionClick);
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
   };
 }
