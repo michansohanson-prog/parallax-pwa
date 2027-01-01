@@ -1,8 +1,8 @@
 import { MAPS_CATALOG, FOW_GRID, repo, getUserColor } from "../repo.js";
 import { store } from "../store.js";
 
-const STAGE_W = 1200;
-const STAGE_H = 800;
+const DEFAULT_STAGE_W = 1536;
+const DEFAULT_STAGE_H = 864;
 
 function escapeHtml(str) {
   return String(str || "")
@@ -140,12 +140,16 @@ export function mountMaps(root, modalHost) {
     root.innerHTML = `
       <section class="mapsGalleryView">
         <div class="mapsGrid">
-          ${MAPS_CATALOG.map(
-            (m) => `
+          ${MAPS_CATALOG.map((m) => {
+            const w = Number(m.width) || DEFAULT_STAGE_W;
+            const h = Number(m.height) || DEFAULT_STAGE_H;
+            const previewW = 320;
+            const previewH = Math.round((previewW * h) / w);
+            return `
             <button type="button" class="mapTile" data-map-id="${escapeHtml(m.id)}">
-              <div class="mapTilePreview" data-map-id="${escapeHtml(m.id)}">
+              <div class="mapTilePreview" data-map-id="${escapeHtml(m.id)}" style="aspect-ratio:${w} / ${h};">
                 <img class="mapTilePreview__img" src="${escapeHtml(m.imageUrl)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async" />
-                <canvas class="mapTilePreview__fow" width="300" height="400"></canvas>
+                <canvas class="mapTilePreview__fow" width="${previewW}" height="${previewH}"></canvas>
               </div>
               <div class="mapTile__body">
                 <span class="mapTile__scale">${escapeHtml(m.scale)}</span>
@@ -153,8 +157,8 @@ export function mountMaps(root, modalHost) {
                 <p class="mapTile__summary">${escapeHtml(m.summary)}</p>
               </div>
             </button>
-          `,
-          ).join("")}
+          `;
+          }).join("")}
         </div>
       </section>
     `;
@@ -222,6 +226,9 @@ export function mountMaps(root, modalHost) {
       return;
     }
 
+    const stageW = Number(mapMeta.width) || DEFAULT_STAGE_W;
+    const stageH = Number(mapMeta.height) || DEFAULT_STAGE_H;
+
     root.innerHTML = `
       <section class="mapStageView">
         <div class="mapBar">
@@ -270,10 +277,10 @@ export function mountMaps(root, modalHost) {
         </div>
 
         <div class="mapViewport" id="mapViewport">
-          <div class="mapCanvasWrap" id="mapCanvasWrap" style="width:${STAGE_W}px;height:${STAGE_H}px;">
-            <img class="mapBaseImg" src="${escapeHtml(mapMeta.imageUrl)}" alt="${escapeHtml(mapMeta.title)}" draggable="false" />
-            <canvas class="mapDrawCanvas" id="mapDrawCanvas" width="${STAGE_W}" height="${STAGE_H}"></canvas>
-            <canvas class="mapFowCanvas" id="mapFowCanvas" width="${STAGE_W}" height="${STAGE_H}"></canvas>
+          <div class="mapCanvasWrap" id="mapCanvasWrap" style="width:${stageW}px;height:${stageH}px;">
+            <img class="mapBaseImg" src="${escapeHtml(mapMeta.imageUrl)}" alt="${escapeHtml(mapMeta.title)}" decoding="async" draggable="false" />
+            <canvas class="mapDrawCanvas" id="mapDrawCanvas" width="${stageW}" height="${stageH}"></canvas>
+            <canvas class="mapFowCanvas" id="mapFowCanvas" width="${stageW}" height="${stageH}"></canvas>
             <div class="mapPinsLayer" id="mapPinsLayer"></div>
           </div>
         </div>
@@ -295,11 +302,11 @@ export function mountMaps(root, modalHost) {
     function clientToStage(clientX, clientY) {
       const rect = wrap.getBoundingClientRect();
       if (!rect.width || !rect.height) return { x: 0, y: 0 };
-      const x = ((clientX - rect.left) / rect.width) * STAGE_W;
-      const y = ((clientY - rect.top) / rect.height) * STAGE_H;
+      const x = ((clientX - rect.left) / rect.width) * stageW;
+      const y = ((clientY - rect.top) / rect.height) * stageH;
       return {
-        x: Math.max(0, Math.min(STAGE_W, x)),
-        y: Math.max(0, Math.min(STAGE_H, y)),
+        x: Math.max(0, Math.min(stageW, x)),
+        y: Math.max(0, Math.min(stageH, y)),
       };
     }
 
@@ -429,9 +436,9 @@ export function mountMaps(root, modalHost) {
         drawCtx.lineCap = "round";
         drawCtx.lineJoin = "round";
         drawCtx.beginPath();
-        drawCtx.moveTo(s.points[0].x * STAGE_W, s.points[0].y * STAGE_H);
+        drawCtx.moveTo(s.points[0].x * stageW, s.points[0].y * stageH);
         for (let i = 1; i < s.points.length; i += 1) {
-          drawCtx.lineTo(s.points[i].x * STAGE_W, s.points[i].y * STAGE_H);
+          drawCtx.lineTo(s.points[i].x * stageW, s.points[i].y * stageH);
         }
         drawCtx.stroke();
         drawCtx.restore();
@@ -441,12 +448,12 @@ export function mountMaps(root, modalHost) {
     function renderOverlays() {
       const state = repo.loadMapState(activeMapId, store.userId);
 
-      drawCtx.clearRect(0, 0, STAGE_W, STAGE_H);
+      drawCtx.clearRect(0, 0, stageW, stageH);
       drawStrokesList(state.globalStrokes);
       drawStrokesList(state.personalStrokes);
       if (activeStroke) drawStrokesList([activeStroke]);
 
-      drawFowOnCanvas(fowCtx, STAGE_W, STAGE_H, state.revealed, isAdmin);
+      drawFowOnCanvas(fowCtx, stageW, stageH, state.revealed, isAdmin);
 
       if (fowRectStart && fowRectCurrent) {
         const x0 = Math.min(fowRectStart.x, fowRectCurrent.x);
@@ -506,11 +513,11 @@ export function mountMaps(root, modalHost) {
     function paintFowBrushAt(pt) {
       const c = Math.min(
         FOW_GRID.cols - 1,
-        Math.max(0, Math.floor((pt.x / STAGE_W) * FOW_GRID.cols)),
+        Math.max(0, Math.floor((pt.x / stageW) * FOW_GRID.cols)),
       );
       const r = Math.min(
         FOW_GRID.rows - 1,
-        Math.max(0, Math.floor((pt.y / STAGE_H) * FOW_GRID.rows)),
+        Math.max(0, Math.floor((pt.y / stageH) * FOW_GRID.rows)),
       );
       for (let dr = -1; dr <= 1; dr += 1) {
         for (let dc = -1; dc <= 1; dc += 1) {
@@ -540,19 +547,19 @@ export function mountMaps(root, modalHost) {
     function applyFowRect(p0, p1, revealedValue) {
       const c0 = Math.max(
         0,
-        Math.floor((Math.min(p0.x, p1.x) / STAGE_W) * FOW_GRID.cols),
+        Math.floor((Math.min(p0.x, p1.x) / stageW) * FOW_GRID.cols),
       );
       const c1 = Math.min(
         FOW_GRID.cols - 1,
-        Math.floor((Math.max(p0.x, p1.x) / STAGE_W) * FOW_GRID.cols),
+        Math.floor((Math.max(p0.x, p1.x) / stageW) * FOW_GRID.cols),
       );
       const r0 = Math.max(
         0,
-        Math.floor((Math.min(p0.y, p1.y) / STAGE_H) * FOW_GRID.rows),
+        Math.floor((Math.min(p0.y, p1.y) / stageH) * FOW_GRID.rows),
       );
       const r1 = Math.min(
         FOW_GRID.rows - 1,
-        Math.floor((Math.max(p0.y, p1.y) / STAGE_H) * FOW_GRID.rows),
+        Math.floor((Math.max(p0.y, p1.y) / stageH) * FOW_GRID.rows),
       );
       const cells = [];
       for (let r = r0; r <= r1; r += 1) {
@@ -593,13 +600,13 @@ export function mountMaps(root, modalHost) {
       const pt = clientToStage(e.clientX, e.clientY);
 
       if (mode === "pin") {
-        openPinCreateModal(pt.x / STAGE_W, pt.y / STAGE_H);
+        openPinCreateModal(pt.x / stageW, pt.y / stageH);
         return;
       }
 
       if (mode === "draw") {
         if (drawTool === "eraser") {
-          if (eraseStrokeAt({ x: pt.x / STAGE_W, y: pt.y / STAGE_H })) {
+          if (eraseStrokeAt({ x: pt.x / stageW, y: pt.y / stageH })) {
             renderOverlays();
           }
           return;
@@ -607,7 +614,7 @@ export function mountMaps(root, modalHost) {
         activeStroke = {
           color: scope === "global" ? "#ffcf40" : getUserColor(store.userId),
           width: scope === "global" ? 4 : 3,
-          points: [{ x: pt.x / STAGE_W, y: pt.y / STAGE_H }],
+          points: [{ x: pt.x / stageW, y: pt.y / stageH }],
           ownerId: store.userId,
         };
         return;
@@ -652,14 +659,14 @@ export function mountMaps(root, modalHost) {
         pointers.size === 1 &&
         !isPanning
       ) {
-        if (eraseStrokeAt({ x: pt.x / STAGE_W, y: pt.y / STAGE_H })) {
+        if (eraseStrokeAt({ x: pt.x / stageW, y: pt.y / stageH })) {
           renderOverlays();
         }
         return;
       }
 
       if (activeStroke && mode === "draw") {
-        activeStroke.points.push({ x: pt.x / STAGE_W, y: pt.y / STAGE_H });
+        activeStroke.points.push({ x: pt.x / stageW, y: pt.y / stageH });
         renderOverlays();
         return;
       }

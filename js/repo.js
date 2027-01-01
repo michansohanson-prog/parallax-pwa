@@ -36,72 +36,99 @@ export function sanitizeCssColor(raw, fallback = "#00e8ff") {
   return CSS_COLOR_RE.test(s) ? s : fallback;
 }
 
-function makePlaceholderMapDataUri(label, scale, accent, bg) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
-    <defs>
-      <pattern id="g" width="60" height="60" patternUnits="userSpaceOnUse">
-        <path d="M 60 0 L 0 0 0 60" fill="none" stroke="${accent}" stroke-opacity="0.18" stroke-width="1"/>
-      </pattern>
-    </defs>
-    <rect width="1200" height="800" fill="${bg}"/>
-    <rect width="1200" height="800" fill="url(#g)"/>
-    <circle cx="340" cy="360" r="190" fill="none" stroke="${accent}" stroke-opacity="0.35" stroke-width="2"/>
-    <circle cx="810" cy="460" r="130" fill="none" stroke="#ff3ea5" stroke-opacity="0.28" stroke-width="2"/>
-    <path d="M120 640 Q420 260 690 430 T1110 210" fill="none" stroke="${accent}" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="10 8"/>
-    <text x="48" y="72" fill="#ece8ff" font-family="sans-serif" font-size="36" font-weight="700" letter-spacing="4">${label}</text>
-    <text x="48" y="112" fill="${accent}" font-family="sans-serif" font-size="18" letter-spacing="3">SCALE: ${scale.toUpperCase()} • PLACEHOLDER ASSET</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
+const MAP_WIDTH = 1536;
+const MAP_HEIGHT = 864;
 
 export const MAPS_CATALOG = [
   {
-    id: "map-world",
-    title: "Aetheris Reach",
-    scale: "World",
-    summary: "Continents, sea lanes, and relay spires.",
-    imageUrl: makePlaceholderMapDataUri(
-      "AETHERIS REACH",
-      "World",
-      "#00e8ff",
-      "#0c0824",
-    ),
+    id: "map-1",
+    title: "Map 1",
+    scale: "Sector",
+    summary: "assets/maps/map1.png",
+    imageUrl: "assets/maps/map1.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
   },
   {
-    id: "map-region",
-    title: "Shattered Coast",
-    scale: "Region",
-    summary: "Fjords, lighthouse chains, and smuggler coves.",
-    imageUrl: makePlaceholderMapDataUri(
-      "SHATTERED COAST",
-      "Region",
-      "#38bdf8",
-      "#0a1329",
-    ),
+    id: "map-2",
+    title: "Map 2",
+    scale: "Sector",
+    summary: "assets/maps/map2.png",
+    imageUrl: "assets/maps/map2.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
   },
   {
-    id: "map-district",
-    title: "Spire & Pier 04",
-    scale: "District",
-    summary: "Transit rails, bazaar arcs, and dockside wards.",
-    imageUrl: makePlaceholderMapDataUri(
-      "SPIRE & PIER 04",
-      "District",
-      "#c084fc",
-      "#170a2e",
-    ),
+    id: "map-3",
+    title: "Map 3",
+    scale: "Sector",
+    summary: "assets/maps/map3.png",
+    imageUrl: "assets/maps/map3.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
   },
   {
-    id: "map-interior",
-    title: "Brass Vault — Sublevel 2",
-    scale: "Interior",
-    summary: "Security bulkheads, archive stacks, and sanctum.",
-    imageUrl: makePlaceholderMapDataUri(
-      "BRASS VAULT • L2",
-      "Interior",
-      "#ffcf40",
-      "#1d1208",
-    ),
+    id: "map-4",
+    title: "Map 4",
+    scale: "Sector",
+    summary: "assets/maps/map4.png",
+    imageUrl: "assets/maps/map4.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+  },
+  {
+    id: "map-5",
+    title: "Map 5",
+    scale: "Sector",
+    summary: "assets/maps/map5.png",
+    imageUrl: "assets/maps/map5.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+  },
+  {
+    id: "map-6",
+    title: "Map 6",
+    scale: "Sector",
+    summary: "assets/maps/map6.png",
+    imageUrl: "assets/maps/map6.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+  },
+  {
+    id: "map-7",
+    title: "Map 7",
+    scale: "Sector",
+    summary: "assets/maps/map7.png",
+    imageUrl: "assets/maps/map7.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+  },
+  {
+    id: "map-8",
+    title: "Map 8",
+    scale: "Sector",
+    summary: "assets/maps/map8.png",
+    imageUrl: "assets/maps/map8.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+  },
+  {
+    id: "map-9",
+    title: "Map 9",
+    scale: "Sector",
+    summary: "assets/maps/map9.png",
+    imageUrl: "assets/maps/map9.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+  },
+  {
+    id: "map-10",
+    title: "Map 10",
+    scale: "Sector",
+    summary: "assets/maps/map10.png",
+    imageUrl: "assets/maps/map10.png",
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
   },
 ];
 
