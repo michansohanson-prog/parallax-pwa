@@ -10,6 +10,7 @@ import { mountFriends } from "./views/friends.js";
 import { mountMaps } from "./views/maps.js";
 import { mountGames } from "./views/games.js";
 import { mountLore } from "./views/lore.js";
+import { mountPets } from "./views/pets.js";
 import { mountPlaceholder } from "./views/placeholder.js";
 
 const viewRoot = document.querySelector("#viewRoot");
@@ -28,6 +29,7 @@ const ROUTES = {
   mail: { title: "MAIL", mount: (r) => mountMail(r, modalHost) },
   maps: { title: "MAPS", mount: (r) => mountMaps(r, modalHost) },
   lore: { title: "LORE", mount: (r) => mountLore(r) },
+  pets: { title: "PETS", mount: (r) => mountPets(r) },
   friends: { title: "FRIENDS", mount: (r) => mountFriends(r, modalHost) },
   games: { title: "GAMES", mount: (r) => mountGames(r, modalHost) },
 };
